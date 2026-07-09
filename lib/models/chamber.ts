@@ -1,35 +1,25 @@
-import { PrismaClient } from '@prisma/client';
+import { Chamber, PrismaClient } from '@prisma/client';
 
 import { IVote } from '../interfaces';
-import { Utilities } from '../services/utlilities';
+
+import { LookupCache } from './lookup-cache';
 
 export class ChamberService {
+	private readonly lookup: LookupCache<Chamber>;
+
 	constructor(private database: PrismaClient) {
-
+		this.lookup = new LookupCache<Chamber>(
+			() => this.database.chamber.findMany(),
+			(name, slug) =>
+				this.database.chamber.upsert({
+					where: { slug },
+					update: {},
+					create: { name, slug },
+				}),
+		);
 	}
 
-	getOrCreateChamber = async (record: IVote) => {
-		console.log('Creating chamber: ', record.chamber)
-		const incoming = await this.database.chamber.findFirst({
-			where: {
-				name: record.chamber
-			}
-		})
+	preload = () => this.lookup.preload();
 
-		if (incoming) {
-			return incoming;
-		}
-
-		return await this.database.chamber.upsert({
-			where: {
-				slug: Utilities.slugify(record.chamber),
-			},
-			update: {},
-			create: {
-				name: record.chamber,
-				slug: Utilities.slugify(record.chamber),
-				reviewed: false // TODO I suppose this should have a default
-			}
-		})
-	}
+	getOrCreateChamber = (record: IVote) => this.lookup.getOrCreate(record.chamber);
 }

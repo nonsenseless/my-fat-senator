@@ -1,7 +1,7 @@
 
 export class Utilities {
 	public static slugify = (name: string) => {
-		return name.trim().toLowerCase().replace(" ", "_");
+		return name.trim().toLowerCase().replace(/\s+/g, "_");
 	}
 
 	public static setSearchParamsString(

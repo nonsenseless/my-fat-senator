@@ -1,7 +1,7 @@
 export interface ICongressMember {
   bioguideId: string;
   depiction?: {
-    attribution: string;
+    attribution?: string;
     imageUrl: string;
   };
   district?: number;

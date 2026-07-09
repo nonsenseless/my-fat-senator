@@ -17,10 +17,10 @@ model Vote {
   congressionalSessionId      Int
   requiresType    RequiresType @relation(fields: [requiresTypeId], references: [id])
   requiresTypeId  Int
-  resultType    ResultType @relation(fields: [resultTypeId], references: [id]) 
+  resultType    ResultType @relation(fields: [resultTypeId], references: [id])
   resultTypeId  Int
   voteType        VoteType @relation(fields: [voteTypeId], references: [id])
-  voteTypeId    Int 
+  voteTypeId    Int
   session       String
   sourceUrl    String
   congressional_updated_at  DateTime // Maps to updated_at
@@ -28,17 +28,24 @@ model Vote {
 
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
-  
-  ballots    Ballot[] 
+
+  ballots    Ballot[]
+
+  @@index([categoryId])
+  @@index([chamberId])
+  @@index([congressionalSessionId])
+  @@index([requiresTypeId])
+  @@index([resultTypeId])
+  @@index([voteTypeId])
 }
 
 model Ballot {
   id              Int @id @default(autoincrement())
-  reviewed        Boolean
-  
+  reviewed        Boolean @default(false)
+
   vote         Vote @relation(fields: [voteId], references: [id])
   voteId        Int
-  
+
   ballotChoiceType  BallotChoiceType @relation(fields: [ballotChoiceTypeId], references: [id])
   ballotChoiceTypeId  Int
 
@@ -46,14 +53,15 @@ model Ballot {
   legislator  Legislator @relation(fields: [legislatorId], references: [id])
 
   @@unique([voteId, legislatorId])
+  @@index([legislatorId])
 }
 
 model BallotChoiceType {
   id            Int @id @default(autoincrement())
   name          String
   slug          String @unique
-  reviewed      Boolean
-  
+  reviewed      Boolean @default(false)
+
   ballots        Ballot[]
 }
 
@@ -61,7 +69,7 @@ model CategoryType {
   id            Int @id @default(autoincrement())
   name          String
   slug          String @unique
-  reviewed     Boolean
+  reviewed     Boolean @default(false)
 
   votes         Vote[]
 }
@@ -70,7 +78,7 @@ model Chamber {
   id            Int @id @default(autoincrement())
   name          String
   slug          String @unique
-  reviewed     Boolean
+  reviewed     Boolean @default(false)
 
   votes         Vote[]
 }
@@ -79,10 +87,10 @@ model CongressionalSession {
   id            Int @id @default(autoincrement())
   name          String
   slug          String @unique
-  reviewed     Boolean
+  reviewed     Boolean @default(false)
   censusId    Int?
   census      Census? @relation(fields: [censusId], references: [id])
-  
+
   votes         Vote[]
 }
 
@@ -97,16 +105,16 @@ model LegislatorDepiction {
 
 model Legislator {
   id            Int @id @default(autoincrement())
-  bioguideid    String @unique
+  bioguideid    String? @unique
   lis_member_id String? @unique // syntax set to match source
   displayName  String
-  reviewed      Boolean
+  reviewed      Boolean @default(false)
   firstName    String?
   lastName     String?
-  
+
   party       Party @relation(fields: [partyId], references: [id])
   partyId     Int
-  
+
   // TODO This will eventually need to be refactored to allow for legislators changing parties or states.
   state       State @relation(fields: [stateId], references: [id])
   stateId      Int
@@ -121,8 +129,8 @@ model RequiresType {
   id            Int @id @default(autoincrement())
   name          String
   slug          String @unique
-  reviewed      Boolean
-  
+  reviewed      Boolean @default(false)
+
   votes         Vote[]
 }
 
@@ -130,8 +138,8 @@ model ResultType {
   id            Int @id @default(autoincrement())
   name          String
   slug          String @unique
-  reviewed      Boolean
-  
+  reviewed      Boolean @default(false)
+
   votes         Vote[]
 }
 
@@ -139,7 +147,7 @@ model Party {
   id            Int @id @default(autoincrement())
   name          String
   slug          String @unique
-  reviewed      Boolean
+  reviewed      Boolean @default(false)
 
   legislators   Legislator[]
 }
@@ -148,7 +156,7 @@ model State {
   id            Int @id @default(autoincrement())
   name          String
   shortName    String @unique
-  reviewed      Boolean
+  reviewed      Boolean @default(false)
 
   censuses  StateCensus[]
   legislators   Legislator[]
@@ -158,8 +166,8 @@ model VoteType {
   id            Int @id @default(autoincrement())
   name          String
   slug          String @unique
-  reviewed      Boolean
-  
+  reviewed      Boolean @default(false)
+
   votes         Vote[]
 }
 
@@ -185,6 +193,7 @@ model StateCensus {
   updatedAt     DateTime @updatedAt
 
   @@unique([censusId, stateId])
+  @@index([stateId])
 }
 
 // Imported data
@@ -194,32 +203,7 @@ model CongressionalLegislatorRecord {
   bioguideid  String?
   rawData     String
   processed   Boolean @default(false)
-  processingErrorMessage  String
+  processingErrorMessage  String?
 
   @@index(fields: [bioguideid])
-}
-
-model VoteImport {
-  id            Int @id @default(autoincrement())
-  rawData       String
-  importErrors  String
-  processed     Boolean
-  
-  category      String
-  chamber       String
-  congress      Int
-  date          DateTime
-  number        Int
-  question      String
-  requires      String
-  result        String
-  resultText   String
-  session       String
-  source_url    String
-  type          String
-  updated_at    DateTime
-  vote_id       String @unique
-
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
 }

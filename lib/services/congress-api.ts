@@ -15,16 +15,32 @@ export class CongressionalAPIService {
 			throw new Error("No Congress API key found.");
 		}
 		this.apiKey = process.env.CONGRESS_API_KEY;
-		this.apiKey = `api_key=${this.apiKey}`
 		this.http = new HttpService("https://api.congress.gov/v3");
 	}
 
 	buildQueryParams = (parameters: ICongressRequestParameters): string => {
+		const apiKey = `api_key=${this.apiKey}`;
 		const format = parameters.format ? `format=${parameters.format}` : this.format;
 		const offset = parameters.offset ? `offset=${parameters.offset}` : `offset=${this.defaultOffset}`;
 		const limit = parameters.limit ? `limit=${parameters.limit}` : `limit=${this.maxResponseCount}`;
 
-		return "?" + [this.apiKey, format, offset, limit].join("&");
+		return "?" + [apiKey, format, offset, limit].join("&");
+	}
+
+	/**
+	 * Rebuilds a pagination `next` URL with exactly one api_key. The Congress.gov
+	 * API echoes the api_key back inside `next`, so blindly appending our key
+	 * produced a duplicate `api_key` param; here we drop whatever is present and
+	 * set ours once. Returns an absolute URL (axios leaves the client base URL
+	 * untouched for absolute URLs, avoiding a doubled `/v3` path segment).
+	 */
+	private buildNextUrl = (next?: string): string | null => {
+		if (!next) {
+			return null;
+		}
+		const url = new URL(next);
+		url.searchParams.set("api_key", this.apiKey);
+		return url.toString();
 	}
 
 	/**
@@ -33,34 +49,23 @@ export class CongressionalAPIService {
 	 * @param parameters
 	 */
 	getMembersOfCongress = async (parameters: ICongressRequestParameters): Promise<ICongressMember[]> => {
-		const queryParams = this.buildQueryParams(parameters);
-		console.log(queryParams);
 		const congressNumber = parameters.congressNumber;
+		const identifier = `congress-${congressNumber}`;
 
+		const members: ICongressMember[] = [];
+		let next: string | null = `/member/congress/${congressNumber}${this.buildQueryParams(parameters)}`;
 
-		const path = `/member/congress/${congressNumber}`;
-		let response = await this.http.get<ICongressMembersResponse>(
-			`${path}${queryParams}`,
-			{ identifier: `congress-${congressNumber}` }
-		);
+		while (next) {
+			const response = await this.http.get<ICongressMembersResponse>(next, { identifier });
 
-		let members: ICongressMember[] = response.members;
+			if (response?.members?.length) {
+				members.push(...response.members);
+			}
 
-		let nextPage = response.pagination.next;
-		while (nextPage) {
-			const url = new URL(nextPage);
-			const search = url.search;
-			response = await this.http.get<ICongressMembersResponse>(
-				`${path}${search}&${this.apiKey}`,
-				{ identifier: `congress-${congressNumber}` }
-			);
-
-			members = members.concat(response.members);
-			nextPage = response.pagination.next;
+			next = this.buildNextUrl(response?.pagination?.next);
 		}
 
-		console.log(`Record Count: ${response.pagination.count}`);
-		console.log(`Next Page: ${response.pagination.next || 'None'}`);
+		console.log(`Record Count: ${members.length}`);
 
 		return members;
 	}

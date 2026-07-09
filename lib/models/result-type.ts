@@ -1,35 +1,25 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, ResultType } from '@prisma/client';
 
 import { IVote } from '../interfaces';
-import { Utilities } from '../services/utlilities';
+
+import { LookupCache } from './lookup-cache';
 
 export class ResultTypeService {
+	private readonly lookup: LookupCache<ResultType>;
+
 	constructor(private database: PrismaClient) {
-
+		this.lookup = new LookupCache<ResultType>(
+			() => this.database.resultType.findMany(),
+			(name, slug) =>
+				this.database.resultType.upsert({
+					where: { slug },
+					update: {},
+					create: { name, slug },
+				}),
+		);
 	}
 
-	getOrCreateResultType = async (record: IVote) => {
-		console.log('Creating result type: ', record.result)
-		const incoming = await this.database.resultType.findFirst({
-			where: {
-				name: record.result
-			}
-		})
+	preload = () => this.lookup.preload();
 
-		if (incoming) {
-			return incoming;
-		}
-
-		return await this.database.resultType.upsert({
-			where: {
-				slug: Utilities.slugify(record.result),
-			},
-			update: {},
-			create: {
-				name: record.result,
-				slug: Utilities.slugify(record.result),
-				reviewed: false // TODO I suppose this should have a default
-			}
-		})
-	}
+	getOrCreateResultType = (record: IVote) => this.lookup.getOrCreate(record.result);
 }

@@ -1,34 +1,25 @@
-import { PrismaClient } from '@prisma/client';
+import { Party, PrismaClient } from '@prisma/client';
 
 import { IBallot } from '../interfaces';
-import { Utilities } from '../services/utlilities';
+
+import { LookupCache } from './lookup-cache';
 
 export class PartyService {
+	private readonly lookup: LookupCache<Party>;
+
 	constructor(private database: PrismaClient) {
-
+		this.lookup = new LookupCache<Party>(
+			() => this.database.party.findMany(),
+			(name, slug) =>
+				this.database.party.upsert({
+					where: { slug },
+					update: {},
+					create: { name, slug },
+				}),
+		);
 	}
-	getOrCreateParty = async (record: IBallot) => {
-		console.log('Creating party: ', record.party)
-		const incoming = await this.database.party.findFirst({
-			where: {
-				name: record.party
-			}
-		})
 
-		if (incoming) {
-			return incoming;
-		}
+	preload = () => this.lookup.preload();
 
-		return await this.database.party.upsert({
-			where: {
-				slug: Utilities.slugify(record.party),
-			},
-			update: {},
-			create: {
-				name: record.party,
-				slug: Utilities.slugify(record.party),
-				reviewed: false // TODO I suppose this should have a default
-			}
-		})
-	}
+	getOrCreateParty = (record: IBallot) => this.lookup.getOrCreate(record.party);
 }

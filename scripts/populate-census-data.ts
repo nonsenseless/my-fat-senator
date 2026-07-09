@@ -1,3 +1,9 @@
+// One-off data-population script (moved out of lib/prisma/archive, where it was
+// masquerading as a migration). The Census/StateCensus *tables* are created by
+// migration 20250706111458_add_population_data; this script backfills the 2010
+// and 2020 populations and links the 2012/2024 congressional sessions to their
+// census. Run manually with ts-node against a DB that already has the states
+// and congressional sessions seeded.
 import { PrismaClient } from '@prisma/client'
 
 const prisma = new PrismaClient()
