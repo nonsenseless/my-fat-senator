@@ -1,186 +1,132 @@
-import { LegislatorViewModel, BallotViewModel } from "@my-fat-senator/lib/interfaces";
 import { prisma } from "@my-fat-senator/lib/prisma/db.server";
-import { Ballot, BallotChoiceType } from "@prisma/client";
-import { json, LoaderFunctionArgs, SerializeFrom, type MetaFunction } from "@remix-run/node";
+import { json, LoaderFunctionArgs, type MetaFunction } from "@remix-run/node";
 import { useLoaderData } from "@remix-run/react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
+import type { BallotGroups, BallotView } from "~/shared/interfaces";
 import { Card, CardWidth } from "~/shared/layout/card";
 import { VoteBallots } from "~/shared/vote-ballots";
 
 export const meta: MetaFunction = () => [{ title: "Votes" }];
 
-export interface IVoteDetailParameters {
-	id: string; //Only a string because of the query string
-}
-
 export const loader = async ({ params, request }: LoaderFunctionArgs) => {
-	const $id = parseInt(params.id as string);
-
-	const searchParams = new URL(request.url).searchParams;
-	const where = searchParams.size ? {
-		congressional_vote_id: searchParams.get('name')?.toString()
-	} : {
-		id: $id
-	}
+	const url = new URL(request.url);
+	const name = url.searchParams.get("name");
+	// The `name` query param looks a vote up by its congressional id; otherwise
+	// fall back to the numeric route id.
+	const where = name
+		? { congressional_vote_id: name }
+		: { id: parseInt(params.id as string, 10) };
 
 	const vote = await prisma.vote.findFirst({
-		where: where,
+		where,
 		select: {
-			id: true,
-			session: true,
 			sourceUrl: true,
 			congressional_vote_id: true,
-			congressional_updated_at: true,
 			updatedAt: true,
-			category: {
-				select: {
-					name: true,
-					slug: true
-				}
-			},
-			chamber: {
-				select: {
-					name: true,
-					slug: true
-				}
-			},
+			category: { select: { name: true } },
+			chamber: { select: { name: true } },
 			congressionalSession: {
 				select: {
 					name: true,
-					slug: true,
-					census: true
-				}
-			},
-			requiresType: {
-				select: {
-					name: true,
-					slug: true
-				}
-			},
-			resultType: {
-				select: {
-					name: true,
-					slug: true
-				}
-			},
-			voteType: {
-				select: {
-					name: true,
-					slug: true
-				}
-			},
-			ballots: {
-				include: {
-					legislator: {
-						include: {
-							party: true,
-							state: true,
-							depiction: true
-					}
+					census: { select: { id: true } },
 				},
-				ballotChoiceType: true,
 			},
-			}
-		}
+			requiresType: { select: { name: true } },
+			resultType: { select: { name: true } },
+			voteType: { select: { name: true } },
+			ballots: {
+				select: {
+					legislator: {
+						select: {
+							id: true,
+							displayName: true,
+							lastName: true,
+							party: { select: { slug: true } },
+							state: { select: { id: true, shortName: true } },
+							depiction: { select: { imageUrl: true } },
+						},
+					},
+					ballotChoiceType: { select: { slug: true } },
+				},
+			},
+		},
 	});
 
 	if (!vote) {
 		throw new Response("Not Found", { status: 404 });
 	}
 
-	if (!vote.congressionalSession.census) {
-		// TODO: Will a 200 response return some generic view through remix? Need to trigger.
-		throw new Response("No census found for this vote. Senate proportions cannot be rendered.", {status: 200 });
-	}
-
-	const stateCensusData = await prisma.stateCensus.findMany({
-		include: {
-			state: true,
-			census: true,
-		},
-		where: {
-			census: {
-				id: vote.congressionalSession.census.id
-			},
-		}
-	});
-
-	const totalPopulation = stateCensusData.reduce((sum, state) => sum + state.population, 0);
-
+	// Only the fields the vote-detail card renders (Remix has already been told to
+	// serialize `updatedAt` as a string via `updatedAtFormatted`).
 	const voteDetail = {
-		id: vote.id,
-		ballots: vote.ballots,
 		sourceUrl: vote.sourceUrl,
-		session: vote.session,
-		updatedAt: vote.updatedAt,
-		updatedAtFormatted: new Date(vote.updatedAt).toLocaleDateString('en-US', {
-			year: 'numeric',
-			month: 'long',
-			day: 'numeric'
+		updatedAtFormatted: new Date(vote.updatedAt).toLocaleDateString("en-US", {
+			year: "numeric",
+			month: "long",
+			day: "numeric",
 		}),
 		categoryName: vote.category.name,
 		chamberName: vote.chamber.name,
 		congressionalSessionName: vote.congressionalSession.name,
-		congressionalVoteId: vote.congressional_vote_id, // TODO Probably better to pick a uniform casing rule
+		congressionalVoteId: vote.congressional_vote_id,
 		requiresTypeName: vote.requiresType.name,
 		resultTypeName: vote.resultType.name,
 		voteTypeName: vote.voteType.name,
-	} as IVoteDetail;
+	};
 
-	return json({ vote: voteDetail, stateCensusData, totalPopulation});
-}
+	const emptyGroups: BallotGroups = { nay: [], yea: [], notVoting: [], present: [] };
 
-export interface IVoteDetail {
-	id: number;
-	ballots: Ballot[];
-	sourceUrl: string;
-	updatedAt: Date;
-	updatedAtFormatted: string;
-	session: string;
-	categoryName: string;
-	chamberName: string;
-	congressionalSessionName: string;
-	congressionalVoteId: string;
-	requiresTypeName: string;
-	resultTypeName: string;
-	voteTypeName: string;
-}
+	if (!vote.congressionalSession.census) {
+		return json({
+			vote: voteDetail,
+			ballotGroups: emptyGroups,
+			totalPopulation: 0,
+			censusAvailable: false,
+		});
+	}
 
-// The loader selects ballot relations (legislator, ballotChoiceType) that the
-// raw Prisma Ballot type doesn't include. Cast at the call site to keep the
-// IVoteDetail interface stable until a broader type refactor is done.
-interface LoadedBallot { legislator: LegislatorViewModel; ballotChoiceType: BallotChoiceType }
+	const stateCensusData = await prisma.stateCensus.findMany({
+		where: { censusId: vote.congressionalSession.census.id },
+		select: { stateId: true, population: true },
+	});
+	const totalPopulation = stateCensusData.reduce((sum, s) => sum + s.population, 0);
+	const populationByState = new Map(stateCensusData.map((s) => [s.stateId, s.population]));
 
-const mapBallot = (ballot: LoadedBallot,
-	stateCensusData: SerializeFrom<typeof loader>['stateCensusData']) => {
-	return {
-			x: 0,
-			y: 0,
-			radius: 0,
-			legislator: ballot.legislator,
-			ballotChoiceType: ballot.ballotChoiceType,
-			stateCensus: stateCensusData.find((census) => census.state.id === ballot.legislator.state.id)
-	} as BallotViewModel;
-}
+	const toView = (ballot: (typeof vote.ballots)[number]): BallotView => ({
+		legislator: {
+			id: ballot.legislator.id,
+			displayName: ballot.legislator.displayName,
+			lastName: ballot.legislator.lastName,
+			party: { slug: ballot.legislator.party.slug },
+			state: {
+				id: ballot.legislator.state.id,
+				shortName: ballot.legislator.state.shortName,
+			},
+			depiction: ballot.legislator.depiction
+				? { imageUrl: ballot.legislator.depiction.imageUrl }
+				: null,
+		},
+		choiceSlug: ballot.ballotChoiceType.slug,
+		statePopulation: populationByState.get(ballot.legislator.state.id) ?? 0,
+	});
+
+	const group = (slug: string): BallotView[] =>
+		vote.ballots.filter((b) => b.ballotChoiceType.slug === slug).map(toView);
+
+	const ballotGroups: BallotGroups = {
+		yea: group("yea"),
+		nay: group("nay"),
+		notVoting: group("not_voting"),
+		present: group("present"),
+	};
+
+	return json({ vote: voteDetail, ballotGroups, totalPopulation, censusAvailable: true });
+};
 
 export default function VoteDetail() {
-	const { vote, stateCensusData, totalPopulation } = useLoaderData<typeof loader>();
+	const { vote, ballotGroups, totalPopulation, censusAvailable } = useLoaderData<typeof loader>();
 	const [showAsList, setShowAsList] = useState(false);
-
-	const ballotGroups = useMemo(() => {
-		const typed = vote.ballots as unknown as LoadedBallot[];
-		const filter = (slug: string) =>
-			typed
-				.filter(b => b.ballotChoiceType.slug === slug)
-				.map(b => mapBallot(b, stateCensusData));
-		return {
-			nay: filter('nay'),
-			yea: filter('yea'),
-			notVoting: filter('not_voting'),
-			present: filter('present'),
-		};
-	}, [vote.ballots, stateCensusData]);
 
 	return (
 		<div className="grid grid-cols-5 gap-3">
@@ -214,11 +160,17 @@ export default function VoteDetail() {
 				className="col-span-4 overflow-auto"
 				width={CardWidth.Full}>
 				<div className="ballots w-full h-[600px]">
-					<VoteBallots
-						format={showAsList ? 'list' : 'scale'}
-						ballotGroups={ballotGroups}
-						totalPopulation={totalPopulation}
-					/>
+					{censusAvailable ? (
+						<VoteBallots
+							format={showAsList ? 'list' : 'scale'}
+							ballotGroups={ballotGroups}
+							totalPopulation={totalPopulation}
+						/>
+					) : (
+						<div className="flex h-full items-center justify-center text-center text-sm opacity-70">
+							<p>Census data is unavailable for this vote, so the population-weighted view cannot be rendered.</p>
+						</div>
+					)}
 				</div>
 			</Card>
 		</div>
