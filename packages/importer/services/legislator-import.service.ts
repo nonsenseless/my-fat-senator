@@ -1,23 +1,21 @@
-import { CongressionalAPIService, CommandLineService, IAction, ErrorLoggerService } from '@my-fat-senator/lib';
+import { CongressionalAPIService, ErrorLoggerService } from '@my-fat-senator/lib';
 import { ICongressMember } from '@my-fat-senator/lib/interfaces';
 import { LegislatorService } from "@my-fat-senator/lib/models/legislator";
 import { LegislatorDepictionService } from '@my-fat-senator/lib/models/legislator-depiction';
 import { PartyService } from "@my-fat-senator/lib/models/party";
 import { StateService } from "@my-fat-senator/lib/models/state";
-import { Legislator, PrismaClient } from '@prisma/client';
-import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';
+import { PrismaClient } from '@prisma/client';
 
 export function buildLegislatorImportService(prisma: PrismaClient) {
 	const stateService = new StateService(prisma);
 	const partyService = new PartyService(prisma);
-	const logger = new ErrorLoggerService();
-	const legislatorService = new LegislatorService(prisma, partyService, stateService, logger);
+	const legislatorService = new LegislatorService(prisma, partyService, stateService);
 	const depictionService = new LegislatorDepictionService(prisma);
-	const cli = new CommandLineService();
 	const congressionalAPI = new CongressionalAPIService();
+	const logger = new ErrorLoggerService();
 
 	return new LegislatorImportService(
-		prisma, legislatorService, depictionService, cli, congressionalAPI, logger
+		prisma, legislatorService, depictionService, congressionalAPI, logger
 	);
 }
 
@@ -26,24 +24,9 @@ export class LegislatorImportService {
 		private database: PrismaClient,
 		private legislatorService: LegislatorService,
 		private depictionService: LegislatorDepictionService,
-		private cli: CommandLineService,
 		private congressionalAPI: CongressionalAPIService,
 		private logger: ErrorLoggerService
 	) { }
-
-	/**
-	 * Asks the user for a bioguide id
-	 */
-	public getBioguideId = async (legislator: Legislator) => {
-		let bioguideid = legislator.bioguideid;
-		console.log(`Reviewing ${legislator.firstName} ${legislator.lastName}: BioguideId: ${bioguideid}`);
-		const command = await this.cli.getAction('(U)pdate or (S)kip?');
-
-		if (command == IAction.UPDATE) {
-			bioguideid = await this.cli.getNewValue(`bioguideid`);
-		}
-		return bioguideid;
-	}
 
 	/**
 	 * Retrieves the members of congress for a given term, saves the raw data, and
@@ -72,8 +55,7 @@ export class LegislatorImportService {
 							data: {
 								bioguideid: legislator.bioguideId || null,
 								rawData: JSON.stringify(legislator),
-								processed: false,
-								processingErrorMessage: ''
+								processed: false
 							}
 						});
 						console.log(`Created CongressionalLegislatorRecord for bioguideId: ${legislator.bioguideId}`);
@@ -105,7 +87,9 @@ export class LegislatorImportService {
 					});
 				});
 			} catch (err: unknown) {
-				console.log(err);
+				await this.logger.logError(legislator, err, {
+					identifier: legislator.bioguideId || 'unknown'
+				});
 			}
 		}
 	}
@@ -180,50 +164,6 @@ export class LegislatorImportService {
 				where: { id: record.id },
 				data: { processingErrorMessage: json }
 			});
-		}
-	}
-
-	/**
-	 * Iterates over senators without appropriate bioguideid and asks for new value from user.
-	 */
-	updateBioguideIds = async () => {
-		console.log("Getting legislators without bioguides.");
-		const legislators = await this.legislatorService.getLegislatorsWithoutBioguideId();
-		console.log(`Found ${legislators.length}.`);
-
-		for (const legislator of legislators) {
-			this.updateBioguideId(legislator);
-		}
-	}
-
-	/**
-	 * Asks for and updates the bioguideid for a legislator.
-	 */
-	private updateBioguideId = async (legislator: Legislator) => {
-		const bioguideid = await this.getBioguideId(legislator);
-
-		try {
-			if (bioguideid.toLowerCase().trim() != legislator.bioguideid.toLowerCase().trim()) {
-				await this.legislatorService.updateBioguideId(legislator.id, bioguideid);
-			}
-		} catch (ex: unknown) {
-			console.log("Error updating legislator " + legislator.displayName);
-			if (typeof ex == "string") {
-				console.log(ex);
-			} else if (ex instanceof PrismaClientKnownRequestError) {
-				console.log(`${ex.code} - ${ex.message}`);
-			} else {
-				console.log(ex);
-			}
-
-			const response = await confirm("Mark legislator as unprocessable?");
-			if (response) {
-				await this.legislatorService.update({
-					where: { id: legislator.id },
-					data: { unprocessable: true }
-				});
-				console.log("Updated.");
-			}
 		}
 	}
 }

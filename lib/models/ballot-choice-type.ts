@@ -1,35 +1,25 @@
-import { PrismaClient } from '@prisma/client';
+import { BallotChoiceType, PrismaClient } from '@prisma/client';
 
 import { IBallot } from '../interfaces';
-import { Utilities } from '../services/utlilities';
+
+import { LookupCache } from './lookup-cache';
 
 export class BallotChoiceTypeService {
+	private readonly lookup: LookupCache<BallotChoiceType>;
+
 	constructor(private database: PrismaClient) {
-
+		this.lookup = new LookupCache<BallotChoiceType>(
+			() => this.database.ballotChoiceType.findMany(),
+			(name, slug) =>
+				this.database.ballotChoiceType.upsert({
+					where: { slug },
+					update: {},
+					create: { name, slug },
+				}),
+		);
 	}
 
-	getOrCreateBallotChoiceType = async (record: IBallot) => {
-		console.log('Creating ballot choice type: ', record.vote)
-		const incoming = await this.database.ballotChoiceType.findFirst({
-			where: {
-				name: record.vote
-			}
-		})
+	preload = () => this.lookup.preload();
 
-		if (incoming) {
-			return incoming;
-		}
-
-		return await this.database.ballotChoiceType.upsert({
-			where: {
-				slug: Utilities.slugify(record.vote),
-			},
-			update: {},
-			create: {
-				name: record.vote,
-				slug: Utilities.slugify(record.vote),
-				reviewed: false // TODO I suppose this should have a default
-			}
-		})
-	}
+	getOrCreateBallotChoiceType = (record: IBallot) => this.lookup.getOrCreate(record.vote);
 }

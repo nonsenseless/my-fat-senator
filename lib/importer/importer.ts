@@ -15,7 +15,6 @@ import { VoteTypeService } from "@my-fat-senator/lib/models/vote-type";
 import { PrismaClient } from '@prisma/client';
 
 import { IImportError } from '../interfaces/import-error.interface';
-import { ErrorLoggerService } from "../services";
 import { FileService } from '../services/file';
 
 export const buildImporter = (prisma: PrismaClient) : Importer => {
@@ -28,8 +27,7 @@ export const buildImporter = (prisma: PrismaClient) : Importer => {
 	const voteTypeService = new VoteTypeService(prisma);
 	const stateService = new StateService(prisma);
 	const partyService = new PartyService(prisma);
-	const logger = new ErrorLoggerService();
-	const legislatorService = new LegislatorService(prisma, partyService, stateService, logger);
+	const legislatorService = new LegislatorService(prisma, partyService, stateService);
 	const ballotService = new BallotService(prisma, ballotChoiceTypeService, legislatorService);
 
 	const voteService = new VoteService(
@@ -52,8 +50,8 @@ export class Importer {
 	){
 	}
 
-	// TODO: Logger
 	private logError(path: string, error: unknown) {
+		console.error(`Import error for ${path}:`, error);
 		this.errors.push({
 			path,
 			error
@@ -62,9 +60,8 @@ export class Importer {
 
 	private readDir(path: string) : Promise<string[]>{
 		return new Promise((resolve, reject) => {
-			fs.readdir(path, null, async(error, files: string[]) => {
+			fs.readdir(path, null, (error, files: string[]) => {
 				if (error) {
-					this.logError(path, error);
 					return reject(error);
 				}
 
@@ -73,41 +70,45 @@ export class Importer {
 		})
 	}
 
-	async import(directory: string) {
-		const files = await this.readDir(directory);
+	async import(directory: string): Promise<IImportError[]> {
+		await this.walk(directory);
 
-		for (const f in files) {
-			const file = files[f];
-			const path = directory + "/" + file;
-
-			try {
-				if (FileService.isFile(path)) {
-					this.files.push(f);
-					await this.voteService.importVote(path);	
-					continue;
-				}
-
-				this.folders.push(f);
-				const importErrors = await this.import(path);
-				this.errors = this.errors.concat(importErrors);
-
-			} catch (error) {
-				this.logError(path, error);
-				return Promise.reject(error);
-			}
-		}
 		this.status();
+		console.log(`Encountered ${this.errors.length} errors:`);
+		if (this.errors.length > 0) {
+			console.log(this.errors.map((error) => error.path).join("\n"));
+		}
 
-		console.log("Encountered ", this.errors.length, " errors:");
-    console.log(this.errors.map((error) => error.path).join("\n"));
 		return this.errors;
 	}
 
-	// TODO: Console utility?
-	private clearConsole() {
-		process.stdout.write(
-			'\x1B[H\x1B[2J'
-		);
+	private async walk(directory: string): Promise<void> {
+		let entries: string[];
+		try {
+			entries = await this.readDir(directory);
+		} catch (error) {
+			this.logError(directory, error);
+			return;
+		}
+
+		for (const entry of entries) {
+			const path = directory + "/" + entry;
+
+			try {
+				if (FileService.isFile(path)) {
+					this.files.push(path);
+					await this.voteService.importVote(path);
+					continue;
+				}
+
+				this.folders.push(path);
+				await this.walk(path);
+			} catch (error) {
+				// Record the failure and keep going so one bad file/vote doesn't
+				// abort the entire import.
+				this.logError(path, error);
+			}
+		}
 	}
 
 	status() {

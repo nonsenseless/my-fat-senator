@@ -1,34 +1,25 @@
-import { PrismaClient } from '@prisma/client';
+import { CategoryType, PrismaClient } from '@prisma/client';
 
 import { IVote } from '../interfaces';
-import { Utilities } from '../services/utlilities';
+
+import { LookupCache } from './lookup-cache';
 
 export class CategoryTypeService {
+	private readonly lookup: LookupCache<CategoryType>;
+
 	constructor(private database: PrismaClient) {
-
+		this.lookup = new LookupCache<CategoryType>(
+			() => this.database.categoryType.findMany(),
+			(name, slug) =>
+				this.database.categoryType.upsert({
+					where: { slug },
+					update: {},
+					create: { name, slug },
+				}),
+		);
 	}
 
-	getOrCreateCategoryType = async (record: IVote) => {
-		const incoming = await this.database.categoryType.findFirst({
-			where: {
-				name: record.category
-			}
-		})
+	preload = () => this.lookup.preload();
 
-		if (incoming) {
-			return incoming;
-		}
-
-		return await this.database.categoryType.upsert({
-			where: {
-				slug: Utilities.slugify(record.category),
-			},
-			update: {},
-			create: {
-				name: record.category,
-				slug: Utilities.slugify(record.category),
-				reviewed: false // TODO I suppose this should have a default
-			}
-		})
-	}
+	getOrCreateCategoryType = (record: IVote) => this.lookup.getOrCreate(record.category);
 }

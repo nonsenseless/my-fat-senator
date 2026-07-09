@@ -1,35 +1,25 @@
-import { PrismaClient } from '@prisma/client';
+import { CongressionalSession, PrismaClient } from '@prisma/client';
 
 import { IVote } from '../interfaces';
-import { Utilities } from '../services/utlilities';
+
+import { LookupCache } from './lookup-cache';
 
 export class CongressionalSessionService {
+	private readonly lookup: LookupCache<CongressionalSession>;
+
 	constructor(private database: PrismaClient) {
-
+		this.lookup = new LookupCache<CongressionalSession>(
+			() => this.database.congressionalSession.findMany(),
+			(name, slug) =>
+				this.database.congressionalSession.upsert({
+					where: { slug },
+					update: {},
+					create: { name, slug },
+				}),
+		);
 	}
 
-	getOrCreateCongressionalSession = async (record: IVote) => {
-		console.log('Creating congressional session: ', record.session)
-		const incoming = await this.database.congressionalSession.findFirst({
-			where: {
-				name: record.session
-			}
-		})
+	preload = () => this.lookup.preload();
 
-		if (incoming) {
-			return incoming;
-		}
-
-		return await this.database.congressionalSession.upsert({
-			where: {
-				slug: Utilities.slugify(record.session),
-			},
-			update: {},
-			create: {
-				name: record.session,
-				slug: Utilities.slugify(record.session),
-				reviewed: false // TODO I suppose this should have a default
-			}
-		})
-	}
+	getOrCreateCongressionalSession = (record: IVote) => this.lookup.getOrCreate(record.session);
 }

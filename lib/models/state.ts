@@ -1,34 +1,26 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, State } from '@prisma/client';
 
 import { IBallot } from '../interfaces';
-import { Utilities } from '../services/utlilities';
+
+import { LookupCache } from './lookup-cache';
 
 export class StateService {
+	private readonly lookup: LookupCache<State>;
+
 	constructor(private database: PrismaClient) {
-
+		// State keys on `shortName` (the postal abbreviation) rather than `slug`.
+		this.lookup = new LookupCache<State>(
+			() => this.database.state.findMany(),
+			(name, slug) =>
+				this.database.state.upsert({
+					where: { shortName: slug },
+					update: {},
+					create: { name, shortName: slug },
+				}),
+		);
 	}
-	getOrCreateState = async (record: IBallot) => {
-		console.log('Creating state: ', record.state)
-		const incoming = await this.database.state.findFirst({
-			where: {
-				name: record.state
-			}
-		})
 
-		if (incoming) {
-			return incoming;
-		}
+	preload = () => this.lookup.preload();
 
-		return await this.database.state.upsert({
-			where: {
-				shortName: Utilities.slugify(record.state),
-			},
-			update: {},
-			create: {
-				name: record.state,
-				shortName: Utilities.slugify(record.state),
-				reviewed: false // TODO I suppose this should have a default
-			}
-		})
-	}
+	getOrCreateState = (record: IBallot) => this.lookup.getOrCreate(record.state);
 }

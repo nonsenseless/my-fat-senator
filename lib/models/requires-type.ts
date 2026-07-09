@@ -1,34 +1,25 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, RequiresType } from '@prisma/client';
 
 import { IVote } from '../interfaces';
-import { Utilities } from '../services/utlilities';
+
+import { LookupCache } from './lookup-cache';
 
 export class RequiresTypeService {
+	private readonly lookup: LookupCache<RequiresType>;
+
 	constructor(private database: PrismaClient) {
-
+		this.lookup = new LookupCache<RequiresType>(
+			() => this.database.requiresType.findMany(),
+			(name, slug) =>
+				this.database.requiresType.upsert({
+					where: { slug },
+					update: {},
+					create: { name, slug },
+				}),
+		);
 	}
-	getOrCreateRequiresType = async (record: IVote) => {
-		console.log('Creating requires type: ', record.requires)
-		const incoming = await this.database.requiresType.findFirst({
-			where: {
-				name: record.requires
-			}
-		})
 
-		if (incoming) {
-			return incoming;
-		}
+	preload = () => this.lookup.preload();
 
-		return await this.database.requiresType.upsert({
-			where: {
-				slug: Utilities.slugify(record.requires),
-			},
-			update: {},
-			create: {
-				name: record.requires,
-				slug: Utilities.slugify(record.requires),
-				reviewed: false // TODO I suppose this should have a default
-			}
-		})
-	}
+	getOrCreateRequiresType = (record: IVote) => this.lookup.getOrCreate(record.requires);
 }

@@ -33,7 +33,7 @@ export class HttpService {
   ): Promise<TResponse> {
     try {
       const response: AxiosResponse<TResponse> = await this.client.get(url, config);
-      this.checkStatus(response, config?.identifier);
+      this.checkStatus(response);
       return response.data;
     } catch (error) {
       await this.handleError(error, { url, method: 'GET', config });
@@ -42,31 +42,9 @@ export class HttpService {
   }
 
   /**
-   * Performs a POST request
-   * @param url The endpoint URL
-   * @param data The request body
-   * @param config Optional axios configuration
-   * @returns The response data
-   */
-  public async post<TRequest = unknown, TResponse = unknown>(
-    url: string,
-    data: TRequest,
-    config?: IHttpRequestConfig
-  ): Promise<TResponse> {
-    try {
-      const response: AxiosResponse<TResponse> = await this.client.post(url, data, config);
-      this.checkStatus(response, config?.identifier);
-      return response.data;
-    } catch (error) {
-      await this.handleError(error, { url, method: 'POST', data, config });
-      throw error;
-    }
-  }
-
-  /**
    * Checks HTTP status and logs warnings for non-success codes
    */
-  private checkStatus(response: AxiosResponse, identifier?: string): void {
+  private checkStatus(response: AxiosResponse): void {
     if (response.status >= 200 && response.status < 300) {
       console.log(`Success: ${response.status} ${response.statusText}`);
       return;
@@ -111,12 +89,5 @@ export class HttpService {
         requestData: context.data
       }, error, { identifier });
     }
-  }
-
-  /**
-   * Sets a default header for all requests
-   */
-  public setHeader(key: string, value: string): void {
-    this.client.defaults.headers.common[key] = value;
   }
 }

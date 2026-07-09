@@ -1,40 +1,25 @@
 import { PrismaClient, VoteType } from '@prisma/client';
 
 import { IVote } from '../interfaces';
-import { Utilities } from '../services/utlilities';
+
+import { LookupCache } from './lookup-cache';
 
 export class VoteTypeService {
+	private readonly lookup: LookupCache<VoteType>;
+
 	constructor(private database: PrismaClient) {
-
+		this.lookup = new LookupCache<VoteType>(
+			() => this.database.voteType.findMany(),
+			(name, slug) =>
+				this.database.voteType.upsert({
+					where: { slug },
+					update: {},
+					create: { name, slug },
+				}),
+		);
 	}
 
-	getVoteTypes = async (): Promise<VoteType[]> => {
-		const voteTypes = await this.database.voteType.findMany();
-		return voteTypes;
-	};
+	preload = () => this.lookup.preload();
 
-	getOrCreateVoteType = async (record: IVote) => {
-		const incoming = await this.database.voteType.findFirst({
-			where: {
-				name: record.type
-			}
-		})
-
-		if (incoming) {
-			return incoming;
-		}
-
-		return await this.database.voteType.upsert({
-			where: {
-				slug: Utilities.slugify(record.type),
-			},
-			update: {},
-			create: {
-				name: record.type,
-				slug: Utilities.slugify(record.type),
-				reviewed: false // TODO I suppose this should have a default
-			}
-		})
-	}
-
+	getOrCreateVoteType = (record: IVote) => this.lookup.getOrCreate(record.type);
 }
