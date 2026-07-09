@@ -1,16 +1,10 @@
-import { BallotViewModel } from '@my-fat-senator/lib/interfaces';
 import React, { useEffect, useRef, useState } from 'react';
+
+import type { BallotGroups } from '~/shared/interfaces';
 
 import { NayYeaScale } from './nay-yea-scale';
 import { VoteBallotsAnimation } from './vote-ballots-animation';
 import { VoteBallotsList } from './vote-ballots-list';
-
-export interface BallotGroups {
-	nay: BallotViewModel[];
-	yea: BallotViewModel[];
-	notVoting: BallotViewModel[];
-	present: BallotViewModel[];
-}
 
 interface VoteBallotsProps {
 	ballotGroups: BallotGroups;

@@ -1,14 +1,13 @@
 import React from 'react';
 
-import { BallotGroups } from './vote-ballots';
+import type { BallotGroups } from '~/shared/interfaces';
+import { PORTRAIT_FALLBACK_SRC } from '~/shared/interfaces';
+
+import { formatLabel } from './ballot-canvas/token-renderer';
 
 interface VoteBallotsListProps {
 	ballotGroups: BallotGroups;
 	height: number;
-}
-
-function formatLabel(slug: string): string {
-	return slug.split(/[-_]/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 }
 
 function partyClass(partySlug: string): string {
@@ -56,7 +55,7 @@ export const VoteBallotsList: React.FC<VoteBallotsListProps> = ({ ballotGroups, 
 												<div className="avatar">
 													<div className="w-6 h-6 rounded-full">
 														<img
-															src={leg.depiction?.imageUrl ?? "https://img.daisyui.com/images/stock/photo-1534528741775-53994a69daeb.webp"}
+															src={leg.depiction?.imageUrl ?? PORTRAIT_FALLBACK_SRC}
 															alt={leg.lastName ?? ''}
 														/>
 													</div>
