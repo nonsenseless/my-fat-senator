@@ -5,6 +5,5 @@ module.exports = {
   serverModuleFormat: "cjs",
   serverDependenciesToBundle: [
     /^@my-fat-senator/
-  ],
-  browserNodeBuiltinsPolyfill: { modules: { fs: true } }
+  ]
 };

@@ -1,5 +1,6 @@
-import { Utilities } from "@my-fat-senator/lib/services/utlilities"
 import { Link, useSearchParams } from "@remix-run/react"
+
+import { setSearchParamsString } from "~/utils"
 
 // This component borrowed wholesale from https://www.jacobparis.com/content/remix-pagination
 export function PaginationBar({
@@ -49,7 +50,7 @@ export function PaginationBar({
 				>
 					<Link
 						to={{
-							search: Utilities.setSearchParamsString(searchParams, {
+							search: setSearchParamsString(searchParams, {
 								$skip: 0,
 							}),
 						}}
@@ -66,7 +67,7 @@ export function PaginationBar({
 				>
 					<Link
 						to={{
-							search: Utilities.setSearchParamsString(searchParams, {
+							search: setSearchParamsString(searchParams, {
 								$skip: Math.max($skip - $top, 0),
 							}),
 						}}
@@ -104,7 +105,7 @@ export function PaginationBar({
 						>
 							<Link
 								to={{
-									search: Utilities.setSearchParamsString(
+									search: setSearchParamsString(
 										searchParams,
 										{
 											$skip: pageSkip,
@@ -127,7 +128,7 @@ export function PaginationBar({
 				>
 					<Link
 						to={{
-							search: Utilities.setSearchParamsString(searchParams, {
+							search: setSearchParamsString(searchParams, {
 								$skip: $skip + $top,
 							}),
 						}}
@@ -144,7 +145,7 @@ export function PaginationBar({
 				>
 					<Link
 						to={{
-							search: Utilities.setSearchParamsString(searchParams, {
+							search: setSearchParamsString(searchParams, {
 								$skip: (totalPages - 1) * $top,
 							}),
 						}}
