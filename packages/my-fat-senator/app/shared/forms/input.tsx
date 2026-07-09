@@ -23,10 +23,10 @@ export const Input: React.FC<IInputProps> = ({ name, placeholder, className="" }
 	return (
 		<label className={`form-control ${className}`}>
 			<span className="sr-only">{placeholder}</span>
-			<input 
-				type="text" 
-				value={text || undefined}
-				name={name} 
+			<input
+				type="text"
+				value={text ?? ""}
+				name={name}
 				placeholder={placeholder} 
 				onReset={() => {
 					setText("");

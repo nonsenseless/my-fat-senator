@@ -10,7 +10,11 @@ Cypress.on("uncaught:exception", (err) => {
   if (
     /hydrat/i.test(err.message) ||
     /Minified React error #418/.test(err.message) ||
-    /Minified React error #423/.test(err.message)
+    /Minified React error #423/.test(err.message) ||
+    // Benign, spec-noise-only browser message emitted by ResizeObserver-driven
+    // layout (the ballot views). It is not an application error and must not fail
+    // the toggle regression test — genuine app exceptions still bubble up.
+    /ResizeObserver loop/.test(err.message)
   ) {
     return false;
   }

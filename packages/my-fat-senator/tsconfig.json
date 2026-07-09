@@ -1,6 +1,7 @@
 {
   "exclude": ["./cypress", "./cypress.config.ts"],
   "include": ["remix.env.d.ts", "**/*.ts", "**/*.tsx", "../../lib/prisma/singleton.ts"],
+  "references": [{ "path": "../../lib" }],
   "compilerOptions": {
     "lib": ["DOM", "DOM.Iterable", "ES2020"],
     "types": ["vitest/globals"],
