@@ -1,6 +1,8 @@
 {
   "name": "@my-fat-senator/lib",
   "version": "1.0.0",
+  "main": "build/index.js",
+  "types": "build/index.d.ts",
   "scripts": {
     "build": "tsc --build",
     "test": "echo \"Error: no test specified\" && exit 1"

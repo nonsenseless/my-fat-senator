@@ -12,7 +12,8 @@
   "description": "A monorepo for the My Fat Senator project",
   "scripts": {
     "build": "tsc --build --verbose",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "npm run test --workspace=@my-fat-senator/my-fat-senator -- --run",
+    "validate": "npm run validate --workspace=@my-fat-senator/my-fat-senator",
     "import-votes": "npm run votes --workspace=@my-fat-senator/importer",
     "import-legislators": "npm run legislators --workspace=@my-fat-senator/importer",
     "process-depictions": "npm run process-depictions --workspace=@my-fat-senator/importer",

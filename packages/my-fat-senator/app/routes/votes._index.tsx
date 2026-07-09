@@ -167,9 +167,9 @@ export default function Index() {
 								</thead>
 								<tbody>
 									{votes.map((vote, index) =>
-										<tr key={index} className="hover">
-											<td><Link prefetch="intent" to={`/votes/${vote.id}`}>View</Link></td>
-											<td>{vote.congressional_vote_id}</td>
+										<tr key={index} className="hover" data-test="vote-row">
+											<td><Link prefetch="intent" to={`/votes/${vote.id}`} data-test="vote-link">View</Link></td>
+											<td data-test="vote-id">{vote.congressional_vote_id}</td>
 											<td>{vote.session}</td>
 											<td>{vote.chamberName}</td>
 											<td>{vote.voteTypeName}</td>

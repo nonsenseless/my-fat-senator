@@ -3,6 +3,7 @@ import { json, LoaderFunctionArgs, type MetaFunction } from "@remix-run/node";
 import { useLoaderData } from "@remix-run/react";
 import { useState } from "react";
 
+import { groupBallotsByChoice } from "~/shared/ballot-grouping";
 import type { BallotGroups, BallotView } from "~/shared/interfaces";
 import { Card, CardWidth } from "~/shared/layout/card";
 import { VoteBallots } from "~/shared/vote-ballots";
@@ -111,15 +112,7 @@ export const loader = async ({ params, request }: LoaderFunctionArgs) => {
 		statePopulation: populationByState.get(ballot.legislator.state.id) ?? 0,
 	});
 
-	const group = (slug: string): BallotView[] =>
-		vote.ballots.filter((b) => b.ballotChoiceType.slug === slug).map(toView);
-
-	const ballotGroups: BallotGroups = {
-		yea: group("yea"),
-		nay: group("nay"),
-		notVoting: group("not_voting"),
-		present: group("present"),
-	};
+	const ballotGroups: BallotGroups = groupBallotsByChoice(vote.ballots.map(toView));
 
 	return json({ vote: voteDetail, ballotGroups, totalPopulation, censusAvailable: true });
 };
@@ -139,7 +132,7 @@ export default function VoteDetail() {
 					<div className="form-control">
 						<label className="label cursor-pointer">
 							<span className="label-text">Show as List</span>
-							<input type="checkbox" className="toggle toggle-primary" checked={showAsList} onChange={(e) => setShowAsList(e.target.checked)} />
+							<input type="checkbox" className="toggle toggle-primary" data-test="show-as-list" checked={showAsList} onChange={(e) => setShowAsList(e.target.checked)} />
 						</label>
 					</div>
 					<hr/>
