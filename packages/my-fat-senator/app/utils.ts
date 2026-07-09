@@ -45,3 +45,32 @@ export function useMatchesData(
 export function validateEmail(email: unknown): email is string {
   return typeof email === "string" && email.length > 3 && email.includes("@");
 }
+
+/**
+ * Merge the given changes into a URLSearchParams and render the query string.
+ *
+ * Lives in the app (rather than being imported from @my-fat-senator/lib) so the
+ * client bundle does not pull in runtime library code across the workspace
+ * boundary. Mirrors Utilities.setSearchParamsString in lib.
+ * @param {URLSearchParams} searchParams The current search params
+ * @param {Record<string, string | number | undefined>} changes Keys to set (or delete when undefined)
+ * @returns {string} The encoded query string
+ */
+export function setSearchParamsString(
+  searchParams: URLSearchParams,
+  changes: Record<string, string | number | undefined>,
+): string {
+  const newSearchParams = new URLSearchParams(searchParams);
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === undefined) {
+      newSearchParams.delete(key);
+      continue;
+    }
+    newSearchParams.set(key, String(value));
+  }
+  // Print string manually to avoid over-encoding the URL.
+  // Browsers are ok with $ nowadays.
+  return Array.from(newSearchParams.entries())
+    .map(([key, value]) => (value ? `${key}=${encodeURIComponent(value)}` : key))
+    .join("&");
+}

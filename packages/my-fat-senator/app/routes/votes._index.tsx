@@ -1,7 +1,7 @@
 import { prisma } from "@my-fat-senator/lib/prisma/db.server";
 import { SqlBuilder } from "@my-fat-senator/lib/prisma/sql.server";
 import { json, LoaderFunctionArgs, type MetaFunction } from "@remix-run/node";
-import { Form, useLoaderData } from "@remix-run/react";
+import { Form, Link, useLoaderData } from "@remix-run/react";
 
 import { Input } from "~/shared/forms/input";
 import { Select } from "~/shared/forms/select";
@@ -24,26 +24,50 @@ export interface IVoteTableRow {
 	voteTypeName: string
 }
 
+// The lookup tables and the Senate chamber id only change when data is
+// reimported, so we resolve them once (in parallel) and cache them in-module for
+// the lifetime of the server process instead of re-querying on every request.
+// Staleness tradeoff: a reimport requires a server restart (or process recycle)
+// before the new lookup values are served.
+async function loadLookups() {
+	const [
+		requiresTypes,
+		resultTypes,
+		congressionalSessions,
+		voteTypes,
+		categoryTypes,
+		senateChamber,
+	] = await Promise.all([
+		prisma.requiresType.findMany(),
+		prisma.resultType.findMany(),
+		prisma.congressionalSession.findMany(),
+		prisma.voteType.findMany(),
+		prisma.categoryType.findMany(),
+		prisma.chamber.findFirst({ where: { name: "Senate" } }),
+	]);
+
+	return {
+		lookups: { requiresTypes, resultTypes, congressionalSessions, voteTypes, categoryTypes },
+		senateChamberId: senateChamber?.id,
+	};
+}
+
+let lookupCache: Awaited<ReturnType<typeof loadLookups>> | null = null;
+
+async function getLookups() {
+	if (!lookupCache) {
+		lookupCache = await loadLookups();
+	}
+	return lookupCache;
+}
+
 export const loader = async ({request}: LoaderFunctionArgs) => {
 	const url = new URL(request.url);
 	const $top = Number(url.searchParams.get("$top")) || 10
-  const $skip = Number(url.searchParams.get("$skip")) || 0
+	const $skip = Number(url.searchParams.get("$skip")) || 0
 
 	const sqlBuilder = new SqlBuilder(prisma);
-	// Get lookups
-	const lookups = {
-		requiresTypes: await prisma.requiresType.findMany(),
-		resultTypes: await prisma.resultType.findMany(),
-		congressionalSessions: await prisma.congressionalSession.findMany(),
-		voteTypes: await prisma.voteType.findMany(),
-		categoryTypes: await prisma.categoryType.findMany()
-	}
-
-	const senateChamberId = await prisma.chamber.findFirst({
-		where: {
-			name: "Senate"
-		}
-	}).then(chamber => chamber?.id);
+	const { lookups, senateChamberId } = await getLookups();
 
 	const params = new Map([...url.searchParams]);
 	if (!params.has("chamberId") && senateChamberId) {
@@ -144,7 +168,7 @@ export default function Index() {
 								<tbody>
 									{votes.map((vote, index) =>
 										<tr key={index} className="hover">
-											<td><a href={`/votes/${vote.id}`}>View</a></td>
+											<td><Link prefetch="intent" to={`/votes/${vote.id}`}>View</Link></td>
 											<td>{vote.congressional_vote_id}</td>
 											<td>{vote.session}</td>
 											<td>{vote.chamberName}</td>
