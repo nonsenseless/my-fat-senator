@@ -484,13 +484,30 @@ its shape, so `ballot-popup.tsx` and `vote-ballots-list.tsx` do not change. Once
 
 ### Migrations
 
-1. Add `Term`, `SenateSeat` and `State.kind`. Add `Vote.votedAt` and the session's `congress`,
+1. Add `Term` and `SenateSeat`. (`State.kind` belongs to Phase 2's own migration, so the two
+   phases can be built side by side.) Add `Vote.votedAt` and the session's `congress`,
    `startDate` and `endDate` as nullable, since existing rows have no values yet.
-2. Ship the importer changes and the loader switch. Run `import-terms`, `import-votes` and the
-   session backfill against the production volume.
+2. Ship the importer changes and the loader switch. Load the data (see Rollout).
 3. Make `Vote.votedAt` and the three session fields required, and drop `Legislator.partyId` and
    `stateId`. This migration runs only after step 2's data is in place, since SQLite rebuilds
    each table to change it.
+
+### Rollout
+
+Production runs `prisma migrate deploy` on boot but never runs an importer, and the vote files
+live on the developer's machine in `../congress/data`. So production data is built locally and
+uploaded:
+
+1. Copy the production database from the Fly volume, and keep that copy as the backup.
+2. Against the copy, run the migrations, `import-terms`, `import-votes` and the session backfill.
+3. Merge the Phase 1a PR, which deploys the code. In the same window, replace `/data/data.db` on
+   the volume with the built copy and restart. The vote page reads terms with no fallback, so
+   party and state are missing between deploy and upload; keep that window short.
+4. Verify vote pages, then merge the Phase 1b PR, whose migration runs on the next boot.
+
+Pull requests: Phase 1a holds the new tables, importers and loader switch; Phase 1b holds the
+column drop and required fields; Phase 2 holds territories. The Cypress fix (PR #6) merges before
+Phase 1a branches, since Phase 1a edits its `seed-e2e.ts`.
 
 ### Tests
 
