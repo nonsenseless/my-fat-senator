@@ -33,9 +33,15 @@ export interface ILookupKey<TRow> {
 	ofValue: (value: string) => string;
 }
 
+/**
+ * Vote files hyphenate some values ("veto-override") whose stored rows are
+ * spaced ("Veto Override"), so a hyphen keys like a space.
+ */
+const lookupSlug = (value: string) => Utilities.slugify(value.replace(/-/g, ' '));
+
 const slugKey: ILookupKey<ILookupRow> = {
-	ofRow: (row) => Utilities.slugify(row.name),
-	ofValue: Utilities.slugify,
+	ofRow: (row) => lookupSlug(row.name),
+	ofValue: lookupSlug,
 };
 
 export class LookupCache<TRow extends ILookupRow> {
