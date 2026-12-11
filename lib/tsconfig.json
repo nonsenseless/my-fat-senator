@@ -23,5 +23,7 @@
     /* Type Checking */
     "strict": true,                                      /* Enable all strict type-checking options. */
     "skipLibCheck": true                                 /* Skip type checking all .d.ts files. */
-  }
+  },
+  /* Tests run under Vitest from packages/my-fat-senator and are not part of the build. */
+  "exclude": ["build", "node_modules", "**/*.test.ts", "test"]
 }
