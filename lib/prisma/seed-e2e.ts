@@ -19,7 +19,7 @@ const upsertBySlug = <T extends { slug: string }>(
 ) => delegate.upsert({ where: { slug: row.slug }, update: {}, create: row });
 
 // 2014 is the 113th Congress's second session, which the census rule weighs
-// with the 2010 census the populations below come from.
+// with the 2010 census the populations below come from (any 2011–2020 session would do).
 const SESSION = "2014";
 const CONGRESS = 113;
 // Every senator holds a class 1 seat for the whole session.
