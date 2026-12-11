@@ -162,7 +162,7 @@ Sources, one section each:
 | Source | Supplies | Reaches us through |
 | --- | --- | --- |
 | Senate roll-call votes | Votes, ballots, vote dates | The `unitedstates/congress` scrapers in `../congress`, then `import-votes` |
-| `unitedstates/congress-legislators` | Terms, seats, party spans, bioguide and LIS ids | `import-terms` |
+| `unitedstates/congress-legislators` | Terms, seats, mid-term party switches, bioguide and LIS ids | `import-terms` |
 | Congress.gov API | Member records, portraits and their attribution | `import-legislators` |
 | U.S. Census Bureau | State, DC and territory populations, 2010 and 2020 | `scripts/populate-census-data.ts` |
 
@@ -220,8 +220,10 @@ For each person with at least one Senate term overlapping an imported session:
   neither match, create the legislator: senators who cast no imported ballot still hold seats, and
   the seat flipper needs them.
 - **Upsert the seat** on `(state, class)`.
-- **Upsert one `Term` per party span.** A term with `party_affiliations` becomes one row per
-  affiliation, so a mid-term party switch changes the party shown on later votes.
+- **Upsert one `Term` row per party the senator held during the term.** Most terms have one
+  party and become one row. A term with `party_affiliations` splits at each switch: Kyrsten
+  Sinema's 2019–2025 term becomes a Democratic row and an independent row, divided at her
+  December 2022 switch. A vote then shows the party held on its date.
 - **Map party names** (`Democrat`, `Republican`, `Independent`) to the existing `Party` rows, which
   the vote importer keyed on ballot letters (`D`, `R`, `I`). A table in the term service holds the
   mapping. To add a party, register it there. An unmapped party fails that person's import and is
