@@ -1,3 +1,4 @@
+import { TermService } from "@my-fat-senator/lib/models/term";
 import { prisma } from "@my-fat-senator/lib/prisma/db.server";
 import { json, LoaderFunctionArgs, type MetaFunction } from "@remix-run/node";
 import { useLoaderData } from "@remix-run/react";
@@ -25,6 +26,7 @@ export const loader = async ({ params, request }: LoaderFunctionArgs) => {
 			sourceUrl: true,
 			congressional_vote_id: true,
 			updatedAt: true,
+			votedAt: true,
 			category: { select: { name: true } },
 			chamber: { select: { name: true } },
 			congressionalSession: {
@@ -43,8 +45,6 @@ export const loader = async ({ params, request }: LoaderFunctionArgs) => {
 							id: true,
 							displayName: true,
 							lastName: true,
-							party: { select: { slug: true } },
-							state: { select: { id: true, shortName: true } },
 							depiction: { select: { imageUrl: true } },
 						},
 					},
@@ -94,23 +94,38 @@ export const loader = async ({ params, request }: LoaderFunctionArgs) => {
 	const totalPopulation = stateCensusData.reduce((sum, s) => sum + s.population, 0);
 	const populationByState = new Map(stateCensusData.map((s) => [s.stateId, s.population]));
 
-	const toView = (ballot: (typeof vote.ballots)[number]): BallotView => ({
-		legislator: {
-			id: ballot.legislator.id,
-			displayName: ballot.legislator.displayName,
-			lastName: ballot.legislator.lastName,
-			party: { slug: ballot.legislator.party.slug },
-			state: {
-				id: ballot.legislator.state.id,
-				shortName: ballot.legislator.state.shortName,
+	// Party and state come from the term each legislator held on the vote's date.
+	// import-votes guarantees every ballot has one, so a gap is a data error.
+	if (!vote.votedAt) {
+		throw new Error(`Vote ${vote.congressional_vote_id} has no votedAt; re-run import-votes.`);
+	}
+	const terms = await new TermService(prisma).termsOn(
+		vote.ballots.map((ballot) => ballot.legislator.id),
+		vote.votedAt,
+	);
+
+	const toView = (ballot: (typeof vote.ballots)[number]): BallotView => {
+		const term = terms.get(ballot.legislator.id);
+		if (!term) {
+			throw new Error(
+				`No term covers legislator ${ballot.legislator.id} on vote ${vote.congressional_vote_id}.`,
+			);
+		}
+		return {
+			legislator: {
+				id: ballot.legislator.id,
+				displayName: ballot.legislator.displayName,
+				lastName: ballot.legislator.lastName,
+				party: { slug: term.party.slug },
+				state: { id: term.state.id, shortName: term.state.shortName },
+				depiction: ballot.legislator.depiction
+					? { imageUrl: ballot.legislator.depiction.imageUrl }
+					: null,
 			},
-			depiction: ballot.legislator.depiction
-				? { imageUrl: ballot.legislator.depiction.imageUrl }
-				: null,
-		},
-		choiceSlug: ballot.ballotChoiceType.slug,
-		statePopulation: populationByState.get(ballot.legislator.state.id) ?? 0,
-	});
+			choiceSlug: ballot.ballotChoiceType.slug,
+			statePopulation: populationByState.get(term.state.id) ?? 0,
+		};
+	};
 
 	const ballotGroups: BallotGroups = groupBallotsByChoice(vote.ballots.map(toView));
 

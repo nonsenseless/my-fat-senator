@@ -5,6 +5,10 @@
 
 import { PrismaClient } from "@prisma/client";
 
+import { CensusService } from "../models/census";
+import { parseDay } from "../services/congressional-calendar";
+import { sessionAttributes } from "../services/session-attributes";
+
 const prisma = new PrismaClient();
 
 const lookup = (name: string, slug = name.toLowerCase().replace(/\W+/g, "_")) => ({ name, slug });
@@ -13,6 +17,15 @@ const upsertBySlug = <T extends { slug: string }>(
 	delegate: { upsert: (args: { where: { slug: string }; update: object; create: T }) => Promise<{ id: number }> },
 	row: T,
 ) => delegate.upsert({ where: { slug: row.slug }, update: {}, create: row });
+
+// 2014 is the 113th Congress's second session, which the census rule weighs
+// with the 2010 census the populations below come from.
+const SESSION = "2014";
+const CONGRESS = 113;
+// Every senator holds a class 1 seat for the whole session.
+const SEAT_CLASS = 1;
+const TERM_START = parseDay("2013-01-03");
+const TERM_END = parseDay("2019-01-02");
 
 const SENATORS = [
 	{ bioguideid: "E2E0001", displayName: "Avery", party: "D", state: "CA", population: 37253956 },
@@ -44,7 +57,10 @@ async function seed() {
 	};
 
 	const census = await prisma.census.upsert({ where: { year: 2010 }, update: {}, create: { year: 2010 } });
-	const session = await upsertBySlug(prisma.congressionalSession, { ...lookup("2012"), censusId: census.id });
+	const session = await upsertBySlug(prisma.congressionalSession, {
+		...lookup(SESSION),
+		...(await sessionAttributes(SESSION, new CensusService(prisma))),
+	});
 
 	const legislators = [];
 	for (const senator of SENATORS) {
@@ -58,32 +74,59 @@ async function seed() {
 			update: {},
 			create: { censusId: census.id, stateId: state.id, population: senator.population },
 		});
-		legislators.push(
-			await prisma.legislator.upsert({
-				where: { bioguideid: senator.bioguideid },
-				update: {},
-				create: {
-					bioguideid: senator.bioguideid,
-					displayName: senator.displayName,
-					lastName: senator.displayName,
-					partyId: parties[senator.party as keyof typeof parties].id,
-					stateId: state.id,
+		const party = parties[senator.party as keyof typeof parties];
+		const legislator = await prisma.legislator.upsert({
+			where: { bioguideid: senator.bioguideid },
+			update: {},
+			create: {
+				bioguideid: senator.bioguideid,
+				displayName: senator.displayName,
+				lastName: senator.displayName,
+				partyId: party.id,
+				stateId: state.id,
+			},
+		});
+		const seat = await prisma.senateSeat.upsert({
+			where: { stateId_class: { stateId: state.id, class: SEAT_CLASS } },
+			update: {},
+			create: { stateId: state.id, class: SEAT_CLASS },
+		});
+		// The vote page reads party and state from the term covering the vote.
+		const term = {
+			legislatorId: legislator.id,
+			chamberId: senate.id,
+			stateId: state.id,
+			partyId: party.id,
+			senateSeatId: seat.id,
+			startDate: TERM_START,
+			endDate: TERM_END,
+		};
+		await prisma.term.upsert({
+			where: {
+				legislatorId_chamberId_startDate: {
+					legislatorId: legislator.id,
+					chamberId: senate.id,
+					startDate: TERM_START,
 				},
-			}),
-		);
+			},
+			update: {},
+			create: term,
+		});
+		legislators.push(legislator);
 	}
 
 	for (const number of VOTE_NUMBERS) {
 		const isNomination = NOMINATION_VOTES.has(number);
-		const congressionalVoteId = `s${number}-112.2012`;
+		const congressionalVoteId = `s${number}-${CONGRESS}.${SESSION}`;
 		const vote = await prisma.vote.upsert({
 			where: { congressional_vote_id: congressionalVoteId },
 			update: {},
 			create: {
 				congressional_vote_id: congressionalVoteId,
-				session: "2012",
-				sourceUrl: `https://www.senate.gov/legislative/LIS/roll_call_votes/vote1122/vote_112_2_00${number}.xml`,
-				congressional_updated_at: new Date("2012-06-01T00:00:00Z"),
+				session: SESSION,
+				sourceUrl: `https://www.senate.gov/legislative/LIS/roll_call_votes/vote${CONGRESS}2/vote_${CONGRESS}_2_00${number}.xml`,
+				congressional_updated_at: new Date("2014-06-01T00:00:00Z"),
+				votedAt: new Date("2014-06-01T16:00:00Z"),
 				chamberId: senate.id,
 				congressionalSessionId: session.id,
 				requiresTypeId: requires.id,
