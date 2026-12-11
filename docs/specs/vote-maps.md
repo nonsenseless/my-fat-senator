@@ -45,25 +45,244 @@ the beam.
 
 ## Data model
 
-- `State.kind`: `state | district | territory`. The territory box shows every row that is not a
-  `state`. Territory populations go in `StateCensus` like any state.
-- `SenateSeat { id, stateId, class (1|2|3) }`, unique on `(stateId, class)`.
-- `Term { legislatorId, chamberId, stateId, partyId, senateSeatId?, startDate, endDate }`,
-  unique on `(legislatorId, chamberId, startDate)`. Party and state move onto the term.
-- `Legislator.partyId` and `Legislator.stateId` are dropped. A legislator's party and state on
-  any date come from the term covering that date, which settles the TODO on `Legislator`.
-- `Vote.votedAt`: the vote JSON's `date`, now dropped by the importer.
-- `CongressionalSession.congress`, `startDate`, `endDate`. A session row is one calendar-year
-  session of a congress (its name is the year), so the editor's "year" picker lists these rows.
-- `VoteMap { id, code (unique), name, description, congressionalSessionId, asOfDate,
-  sourceVoteId?, ownerId?, editTokenHash, expiresAt?, createdAt, updatedAt }`.
-- `VoteMapBallot { voteMapId, senateSeatId, legislatorId?, ballotChoiceTypeId }`, unique on
-  `(voteMapId, senateSeatId)`. A choice belongs to the seat, so flipping the holder keeps it. A
-  null `legislatorId` marks a vacant seat.
-- `User { id, email (unique), createdAt }`.
-- `MagicLinkToken { tokenHash, email, expiresAt, usedAt? }`.
-- `DataImport { source, importedAt, upstreamVersion? }`: one row per finished import, read by
-  the data sources page.
+Written in Prisma schema language, as the target state of `lib/prisma/schema.prisma` once every
+phase ships. The Phase 1 migration steps say which fields start out nullable.
+
+```mermaid
+erDiagram
+    Legislator ||--o{ Term : holds
+    State ||--o{ SenateSeat : has
+    State ||--o{ Term : "represented in"
+    Party ||--o{ Term : "affiliated in"
+    Chamber ||--o{ Term : "served in"
+    SenateSeat |o--o{ Term : "filled by"
+    Legislator ||--o{ Ballot : casts
+    Vote ||--o{ Ballot : records
+    CongressionalSession ||--o{ Vote : contains
+    Census |o--o{ CongressionalSession : weighs
+    CongressionalSession ||--o{ VoteMap : "drawn from"
+    Vote |o--o{ VoteMap : "seeds"
+    User |o--o{ VoteMap : owns
+    VoteMap ||--|{ VoteMapBallot : contains
+    SenateSeat ||--o{ VoteMapBallot : "voted by"
+    Legislator |o--o{ VoteMapBallot : "holds seat in"
+    BallotChoiceType ||--o{ VoteMapBallot : chooses
+```
+
+`MagicLinkToken` and `DataImport` stand alone and are left out of the diagram.
+
+### Changed models
+
+```diff
+ model Legislator {
+   id            Int @id @default(autoincrement())
+   bioguideid    String? @unique
+   lis_member_id String? @unique // syntax set to match source
+   displayName  String
+   reviewed      Boolean @default(false)
+   firstName    String?
+   lastName     String?
+-
+-  party       Party @relation(fields: [partyId], references: [id])
+-  partyId     Int
+-
+-  // TODO This will eventually need to be refactored to allow for legislators changing parties or states.
+-  state       State @relation(fields: [stateId], references: [id])
+-  stateId      Int
+ 
+   unprocessable Boolean @default(false)
+ 
+   ballots     Ballot[]
+   depiction   LegislatorDepiction?
++  terms          Term[]
++  voteMapBallots VoteMapBallot[]
+ }
+
+ model Vote {
+   ...
+   congressional_vote_id       String @unique
++  votedAt       DateTime
+ 
+   createdAt     DateTime @default(now())
+   updatedAt     DateTime @updatedAt
+ 
+   ballots    Ballot[]
++  voteMaps   VoteMap[]
+   ...
+ }
+
+ model CongressionalSession {
+   id            Int @id @default(autoincrement())
+   name          String
+   slug          String @unique
+   reviewed     Boolean @default(false)
++  /// Congress number, e.g. 118. A row is one calendar-year session; `name` is the year.
++  congress      Int
++  startDate     DateTime
++  endDate       DateTime
+   censusId    Int?
+   census      Census? @relation(fields: [censusId], references: [id])
+ 
+   votes         Vote[]
++  voteMaps      VoteMap[]
+ }
+
+ model State {
+   id            Int @id @default(autoincrement())
+   name          String
+   shortName    String @unique
+   reviewed      Boolean @default(false)
++  /// "state" | "district" | "territory". SQLite has no enums in Prisma; the territory
++  /// box shows every row that is not a "state".
++  kind          String @default("state")
+ 
+   censuses  StateCensus[]
+-  legislators   Legislator[]
++  senateSeats   SenateSeat[]
++  terms         Term[]
+ }
+
+ model Party {
+   ...
+-  legislators   Legislator[]
++  terms         Term[]
+ }
+
+ model Chamber {
+   ...
+   votes         Vote[]
++  terms         Term[]
+ }
+
+ model BallotChoiceType {
+   ...
+   ballots        Ballot[]
++  voteMapBallots VoteMapBallot[]
+ }
+```
+
+### New models
+
+```prisma
+/// One of a state's two Senate seats, identified by its election class.
+model SenateSeat {
+  id        Int @id @default(autoincrement())
+  state     State @relation(fields: [stateId], references: [id])
+  stateId   Int
+  /// 1, 2 or 3.
+  class     Int
+
+  terms          Term[]
+  voteMapBallots VoteMapBallot[]
+
+  @@unique([stateId, class])
+}
+
+/// A stretch of service under one party. A term with a mid-term party switch
+/// becomes one row per party.
+model Term {
+  id            Int @id @default(autoincrement())
+  legislator    Legislator @relation(fields: [legislatorId], references: [id])
+  legislatorId  Int
+  chamber       Chamber @relation(fields: [chamberId], references: [id])
+  chamberId     Int
+  state         State @relation(fields: [stateId], references: [id])
+  stateId       Int
+  party         Party @relation(fields: [partyId], references: [id])
+  partyId       Int
+  /// Null for House terms, which have no seat model yet.
+  senateSeat    SenateSeat? @relation(fields: [senateSeatId], references: [id])
+  senateSeatId  Int?
+  startDate     DateTime
+  endDate       DateTime
+
+  @@unique([legislatorId, chamberId, startDate])
+  @@index([senateSeatId, startDate, endDate])
+  @@index([stateId])
+  @@index([partyId])
+}
+
+/// A user's custom Senate vote map.
+model VoteMap {
+  id                      Int @id @default(autoincrement())
+  /// 7-character short-link code: /m/:code.
+  code                    String @unique
+  name                    String
+  description             String?
+  congressionalSession    CongressionalSession @relation(fields: [congressionalSessionId], references: [id])
+  congressionalSessionId  Int
+  /// The date whose seat holders the map starts from.
+  asOfDate                DateTime
+  /// The real vote the map was loaded from, if any.
+  sourceVote              Vote? @relation(fields: [sourceVoteId], references: [id])
+  sourceVoteId            Int?
+  owner                   User? @relation(fields: [ownerId], references: [id])
+  ownerId                 Int?
+  /// Hash of the anonymous creator's cookie token; grants edit rights and claim on sign-up.
+  editTokenHash           String
+  /// Set for anonymous maps (created + 24h); cleared when an owner claims the map.
+  expiresAt               DateTime?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  ballots   VoteMapBallot[]
+
+  @@index([ownerId])
+  @@index([expiresAt])
+}
+
+/// One seat's choice in a vote map. The choice belongs to the seat, so flipping
+/// the holder keeps it. A null legislatorId marks a vacant seat. A seat left in
+/// the dock is saved as not voting.
+model VoteMapBallot {
+  id                  Int @id @default(autoincrement())
+  voteMap             VoteMap @relation(fields: [voteMapId], references: [id], onDelete: Cascade)
+  voteMapId           Int
+  senateSeat          SenateSeat @relation(fields: [senateSeatId], references: [id])
+  senateSeatId        Int
+  legislator          Legislator? @relation(fields: [legislatorId], references: [id])
+  legislatorId        Int?
+  ballotChoiceType    BallotChoiceType @relation(fields: [ballotChoiceTypeId], references: [id])
+  ballotChoiceTypeId  Int
+
+  @@unique([voteMapId, senateSeatId])
+  @@index([legislatorId])
+}
+
+model User {
+  id          Int @id @default(autoincrement())
+  email       String @unique
+  createdAt   DateTime @default(now())
+
+  voteMaps    VoteMap[]
+}
+
+/// Single-use sign-in link, valid one hour. Only the hash is stored.
+model MagicLinkToken {
+  id          Int @id @default(autoincrement())
+  tokenHash   String @unique
+  email       String
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([email])
+}
+
+/// One row per finished import, read by the data sources page.
+model DataImport {
+  id               Int @id @default(autoincrement())
+  /// "votes" | "terms" | "legislators" | "census".
+  source           String
+  importedAt       DateTime @default(now())
+  /// Upstream commit or version read, where the source has one.
+  upstreamVersion  String?
+
+  @@index([source, importedAt])
+}
+```
+
+Sessions live in a signed cookie, so auth needs no session table.
 
 Term data source: congress.gov terms carry only start and end years and no Senate class, which
 cannot answer "who held this seat on this date". Import terms from the public-domain
@@ -265,11 +484,13 @@ its shape, so `ballot-popup.tsx` and `vote-ballots-list.tsx` do not change. Once
 
 ### Migrations
 
-1. Add `Term`, `SenateSeat`, nullable `Vote.votedAt`, and the session fields.
+1. Add `Term`, `SenateSeat` and `State.kind`. Add `Vote.votedAt` and the session's `congress`,
+   `startDate` and `endDate` as nullable, since existing rows have no values yet.
 2. Ship the importer changes and the loader switch. Run `import-terms`, `import-votes` and the
    session backfill against the production volume.
-3. Make `Vote.votedAt` required and drop `Legislator.partyId` and `stateId`. This migration runs
-   only after step 2's data is in place, since SQLite rebuilds the table to drop a column.
+3. Make `Vote.votedAt` and the three session fields required, and drop `Legislator.partyId` and
+   `stateId`. This migration runs only after step 2's data is in place, since SQLite rebuilds
+   each table to change it.
 
 ### Tests
 
