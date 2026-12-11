@@ -62,6 +62,8 @@ the beam.
   null `legislatorId` marks a vacant seat.
 - `User { id, email (unique), createdAt }`.
 - `MagicLinkToken { tokenHash, email, expiresAt, usedAt? }`.
+- `DataImport { source, importedAt, upstreamVersion? }`: one row per finished import, read by
+  the data sources page.
 
 Term data source: congress.gov terms carry only start and end years and no Senate class, which
 cannot answer "who held this seat on this date". Import terms from the public-domain
@@ -141,9 +143,48 @@ Estimates come from the task list where it gave them.
     expires in one hour. A cookie session follows. Signing in claims every map whose edit token the
     browser holds: sets `ownerId`, clears `expiresAt`.
 11. **My Ballots** (4 h). List, rename, edit and delete your maps.
+12. **Data sources page** (`sources`). Detailed below.
 
 Dependencies: 3 needs 1; 4 needs 3; 5 needs 2; 7 needs 5; 8 needs 1, 4 and 7; 9's custom-map half
-needs 8, its real-vote half needs nothing; 10 stands alone; 11 needs 9 and 10.
+needs 8, its real-vote half needs nothing; 10 stands alone; 11 needs 9 and 10; 12 needs 1 and 2.
+
+## Data sources page
+
+A public page at `/sources`, linked from the navbar, explains where every number and portrait comes
+from and how the scale weighs them. Other pages link to its sections:
+
+- The vote page's "census unavailable" message links to the census section.
+- The popup's population share links to the weighting section.
+- The territory box links to the territories section.
+
+Sources, one section each:
+
+| Source | Supplies | Reaches us through |
+| --- | --- | --- |
+| Senate roll-call votes | Votes, ballots, vote dates | The `unitedstates/congress` scrapers in `../congress`, then `import-votes` |
+| `unitedstates/congress-legislators` | Terms, seats, party spans, bioguide and LIS ids | `import-terms` |
+| Congress.gov API | Member records, portraits and their attribution | `import-legislators` |
+| U.S. Census Bureau | State, DC and territory populations, 2010 and 2020 | `scripts/populate-census-data.ts` |
+
+Each section states what the source supplies, its license or public-domain status, how to cite it,
+and when we last imported it. Check the licenses at implementation; do not copy them from this
+spec. Portrait attribution appears per legislator on the legislator page (phase 3); this page
+explains the policy.
+
+A methodology section covers the choices a reader could question:
+
+- **Weighting.** Each senator carries their whole state's population, so both senators from a
+  state weigh the same.
+- **The census rule.** Which census applies to which session (see Phase 1).
+- **Territories.** Why the box exists, and why the uninhabited islands are absent.
+- **Senate only.** Why custom maps leave out the House.
+
+Freshness: a new `DataImport { source, importedAt, upstreamVersion? }` table gets a row each time
+an importer finishes. `upstreamVersion` holds the congress-legislators commit, which Phase 1
+already records. The page reads the latest row per source, so its dates never go stale by hand.
+
+Content lives in the route as prose; only the freshness dates are data. The page needs the importer
+changes from phases 1 and 2 to report every source.
 
 ## Phase 1 in detail: term data
 
