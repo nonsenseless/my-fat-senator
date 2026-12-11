@@ -1,0 +1,12 @@
+# Keep the host machine's installs and outputs out of the image; the build stages make their own.
+**/node_modules
+**/build
+**/dist
+**/.cache
+**/coverage
+.git
+.claude
+.env
+**/*.db
+**/*.db-journal
+data
