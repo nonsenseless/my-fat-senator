@@ -82,6 +82,12 @@ describe("votes list and detail", () => {
 		// The scale view renders one or more animated canvases.
 		cy.get("canvas").should("have.length.greaterThan", 0);
 
+		// Party and state come from each senator's term on the vote's date.
+		cy.get('[data-test="show-as-list"]').check();
+		cy.get(".ballots-list").contains("td", /^D$/).should("exist");
+		cy.get(".ballots-list").contains("td", /^CA$/).should("exist");
+		cy.get('[data-test="show-as-list"]').uncheck();
+
 		// Toggle list <-> scale repeatedly; the canvases must return each cycle and
 		// no uncaught exception may escape (Cypress fails the test if one does).
 		for (let i = 0; i < 3; i++) {
