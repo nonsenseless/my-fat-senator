@@ -157,6 +157,9 @@ model State {
   name          String
   shortName    String @unique
   reviewed      Boolean @default(false)
+  /// "state" | "district" | "territory". SQLite has no enums in Prisma; the territory
+  /// box shows every row that is not a "state".
+  kind          String @default("state")
 
   censuses  StateCensus[]
   legislators   Legislator[]
