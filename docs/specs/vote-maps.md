@@ -48,9 +48,13 @@ the beam.
 - `State.kind`: `state | district | territory`. The territory box shows every row that is not a
   `state`. Territory populations go in `StateCensus` like any state.
 - `SenateSeat { id, stateId, class (1|2|3) }`, unique on `(stateId, class)`.
-- `Term { legislatorId, chamberId, stateId, partyId, senateSeatId?, startDate, endDate }`.
-  Party and state move onto the term, which settles the TODO on `Legislator`.
+- `Term { legislatorId, chamberId, stateId, partyId, senateSeatId?, startDate, endDate }`,
+  unique on `(legislatorId, chamberId, startDate)`. Party and state move onto the term.
+- `Legislator.partyId` and `Legislator.stateId` are dropped. A legislator's party and state on
+  any date come from the term covering that date, which settles the TODO on `Legislator`.
 - `Vote.votedAt`: the vote JSON's `date`, now dropped by the importer.
+- `CongressionalSession.congress`, `startDate`, `endDate`. A session row is one calendar-year
+  session of a congress (its name is the year), so the editor's "year" picker lists these rows.
 - `VoteMap { id, code (unique), name, description, congressionalSessionId, asOfDate,
   sourceVoteId?, ownerId?, editTokenHash, expiresAt?, createdAt, updatedAt }`.
 - `VoteMapBallot { voteMapId, senateSeatId, legislatorId?, ballotChoiceTypeId }`, unique on
@@ -110,7 +114,8 @@ reseeding the scene.
 Estimates come from the task list where it gave them.
 
 1. **Term data.** Import terms, build `SenateSeat`, add `Vote.votedAt`, link every in-scope
-   congress to its census. Unlocks phases 3, 4 and 8.
+   session to its census, drop `Legislator.partyId` and `stateId`. Unlocks phases 3, 4 and 8.
+   Detailed below.
 2. **Territory data.** Add `State.kind`, seed territory rows and populations.
 3. **Legislator history page** (`legislators.$id`). Seats held, ballots cast (paginated), and a
    bio if congress.gov has one. Votes link here from every token and list row.
@@ -139,6 +144,96 @@ Estimates come from the task list where it gave them.
 
 Dependencies: 3 needs 1; 4 needs 3; 5 needs 2; 7 needs 5; 8 needs 1, 4 and 7; 9's custom-map half
 needs 8, its real-vote half needs nothing; 10 stands alone; 11 needs 9 and 10.
+
+## Phase 1 in detail: term data
+
+### Source
+
+The congress-legislators project publishes `legislators-current.json` and
+`legislators-historical.json` at `theunitedstates.io/congress-legislators/`. JSON avoids a YAML
+dependency. The importer downloads both into its source directory and records the upstream commit
+it read, so a rebuild can reproduce the same data. Each person carries `id.bioguide` and `id.lis`;
+each Senate term carries `type: sen`, `start`, `end`, `state`, `class`, `party`, and sometimes
+`party_affiliations` with dated party switches.
+
+### Import order
+
+A full rebuild runs, in order:
+
+1. `npm run setup`: migrations, seed.
+2. `npm run import-terms`: new command, `packages/importer/main.ts` case `terms`.
+3. `npm run import-votes`.
+4. `npm run import-legislators`: congress.gov records, for portraits only.
+
+Votes need terms, so `import-terms` runs first. Re-running any step is safe.
+
+### `import-terms`
+
+The logic lives in a new `lib/services/term-import.ts`; a thin `lib/models/term.ts` and
+`lib/models/senate-seat.ts` wrap the Prisma calls, as the other models do.
+
+For each person with at least one Senate term overlapping an imported session:
+
+- **Match the legislator** by `bioguideid`, then by `lis_member_id`. Set whichever id is missing,
+  which ties the vote importer's LIS-keyed rows to congress.gov's bioguide-keyed records. With
+  neither match, create the legislator: senators who cast no imported ballot still hold seats, and
+  the seat flipper needs them.
+- **Upsert the seat** on `(state, class)`.
+- **Upsert one `Term` per party span.** A term with `party_affiliations` becomes one row per
+  affiliation, so a mid-term party switch changes the party shown on later votes.
+- **Map party names** (`Democrat`, `Republican`, `Independent`) to the existing `Party` rows, which
+  the vote importer keyed on ballot letters (`D`, `R`, `I`). A table in the term service holds the
+  mapping. To add a party, register it there. An unmapped party fails that person's import and is
+  logged.
+- **Leave House terms out.** `Term.chamberId` stays so the House can come later.
+
+Check during implementation that an early departure (death, resignation) carries its real end
+date. If it carries the scheduled date instead, end it the day before the successor's term starts.
+
+### Changes to `import-votes`
+
+- **Write `votedAt`** from `record.date` when creating a vote. `getOrCreateVote`
+  (`lib/models/vote.ts`) only creates and never updates, so an existing vote whose `votedAt` is null
+  gets it set. Re-running `import-votes` then backfills every vote.
+- **Stop sending party and state to new legislators.** `LegislatorService.getOrCreateLegislator`
+  no longer needs `PartyService` or `StateService`.
+- **Require a covering term.** Every ballot's legislator must hold a Senate term covering
+  `votedAt`. A missing term fails the vote's transaction and is logged, like the existing
+  Senate-only guard: a silent gap would render a token with no party or state.
+- **Cross-check** each ballot's party and state letters against the covering term, and log a
+  warning on a mismatch. The vote file is a second witness to the term data.
+
+### Sessions and census
+
+- `CongressionalSessionService` sets `congress`, `startDate` and `endDate` when it creates a
+  session, from `record.congress` and the session year.
+- The census rule lives in one function in `lib/services/census.ts`, which the session service calls
+  on creation: sessions from 2013 through 2022 use the 2010 census; 2023 onward use 2020. Earlier
+  sessions get no census, and the vote page already says so.
+- A one-off script, `scripts/backfill-sessions.ts`, fills these fields on existing sessions. It
+  replaces the hard-coded links in `scripts/populate-census-data.ts`.
+
+### Readers of party and state
+
+Only the `votes.$id` loader reads `Legislator.party` and `state`. It switches to the term covering
+`votedAt`, through `termsOn(legislatorIds, date)` in `lib/models/term.ts`. `LegislatorView` keeps
+its shape, so `ballot-popup.tsx` and `vote-ballots-list.tsx` do not change. Once PR #6 merges,
+`lib/prisma/seed-e2e.ts` must create terms instead of setting party and state on legislators.
+
+### Migrations
+
+1. Add `Term`, `SenateSeat`, nullable `Vote.votedAt`, and the session fields.
+2. Ship the importer changes and the loader switch. Run `import-terms`, `import-votes` and the
+   session backfill against the production volume.
+3. Make `Vote.votedAt` required and drop `Legislator.partyId` and `stateId`. This migration runs
+   only after step 2's data is in place, since SQLite rebuilds the table to drop a column.
+
+### Tests
+
+- Unit: party mapping, the census rule, splitting a term at a party switch, and the end-date fix.
+- Importer, against a small fixture: a mid-term appointment, a senator with two separate stints in
+  one seat, a party switch, and a vote whose legislator has no covering term, which must fail.
+- Loader: a legislator who changed party shows the party held on the vote's date.
 
 ## Purge
 
