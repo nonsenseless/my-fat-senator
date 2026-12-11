@@ -6,13 +6,14 @@ import { LookupCache } from './lookup-cache';
 
 /** The `chamber` value Congress vote files use for the Senate. */
 export const SENATE_CHAMBER = 's';
+export const SENATE_CHAMBER_NAME = 'Senate';
 
 /**
  * Chamber names by the code vote files use. The stored rows carry the names, so
  * a lookup by bare code would create a duplicate row. To add one, register it here.
  */
 const CHAMBER_NAME_BY_CODE: Record<string, string> = {
-	[SENATE_CHAMBER]: 'Senate',
+	[SENATE_CHAMBER]: SENATE_CHAMBER_NAME,
 	h: 'House',
 };
 
