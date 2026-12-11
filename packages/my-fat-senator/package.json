@@ -9,6 +9,7 @@
     "format": "prettier --write .",
     "lint": "eslint --cache --cache-location ./node_modules/.cache/eslint .",
     "setup": "prisma generate && prisma migrate deploy && prisma db seed",
+    "seed:e2e": "ts-node -r tsconfig-paths/register ../../lib/prisma/seed-e2e.ts",
     "start": "remix-serve ./build/index.js",
     "start:mocks": "prisma generate && binode --require ./mocks -- @remix-run/serve:remix-serve ./build/index.js",
     "test": "vitest",
