@@ -122,6 +122,9 @@ jobs:
       - name: 🛠 Setup Database
         run: npm run setup --workspace=@my-fat-senator/my-fat-senator
 
+      - name: 🌱 Seed e2e fixtures
+        run: npm run seed:e2e --workspace=@my-fat-senator/my-fat-senator
+
       - name: ⚙️ Build
         run: npm run build --ws
 
