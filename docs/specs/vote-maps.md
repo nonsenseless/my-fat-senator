@@ -289,9 +289,9 @@ cannot answer "who held this seat on this date". Import terms from the public-do
 `unitedstates/congress-legislators` dataset, which has exact dates, state, class and party per
 term, keyed by bioguide id.
 
-Census: every congress in scope needs a census link. Rule: a congress uses the latest decennial
-census whose apportionment had taken effect when it convened (113th–117th use 2010; 118th onward
-use 2020). Today only two sessions are linked.
+Census: every session in scope needs a census link. Senate weights are plain state populations,
+so a session uses the latest census taken before its year: 2011–2020 use 2010, 2021 onward use
+2020. (An earlier draft tied this to House apportionment, which left 2012 with no census.)
 
 ## How data reaches the animation
 
@@ -383,7 +383,7 @@ Sources, one section each:
 | Senate roll-call votes | Votes, ballots, vote dates | The `unitedstates/congress` scrapers in `../congress`, then `import-votes` |
 | `unitedstates/congress-legislators` | Terms, seats, mid-term party switches, bioguide and LIS ids | `import-terms` |
 | Congress.gov API | Member records, portraits and their attribution | `import-legislators` |
-| U.S. Census Bureau | State, DC and territory populations, 2010 and 2020 | `scripts/populate-census-data.ts` |
+| U.S. Census Bureau | State, DC and territory populations, 2010 and 2020 | `scripts/populate-census-data.ts` (states, DC) and `scripts/populate-territories.ts` |
 
 Each section states what the source supplies, its license or public-domain status, how to cite it,
 and when we last imported it. Check the licenses at implementation; do not copy them from this
@@ -457,8 +457,9 @@ date. If it carries the scheduled date instead, end it the day before the succes
 - **Write `votedAt`** from `record.date` when creating a vote. `getOrCreateVote`
   (`lib/models/vote.ts`) only creates and never updates, so an existing vote whose `votedAt` is null
   gets it set. Re-running `import-votes` then backfills every vote.
-- **Stop sending party and state to new legislators.** `LegislatorService.getOrCreateLegislator`
-  no longer needs `PartyService` or `StateService`.
+- **Keep sending party and state to new legislators until Phase 1b.** The columns stay NOT NULL
+  until 1b drops them, so `LegislatorService.getOrCreateLegislator` still sets them, and
+  `import-terms` sets them from a new senator's latest term. Phase 1b removes both.
 - **Require a covering term.** Every ballot's legislator must hold a Senate term covering
   `votedAt`. A missing term fails the vote's transaction and is logged, like the existing
   Senate-only guard: a silent gap would render a token with no party or state.
@@ -470,8 +471,8 @@ date. If it carries the scheduled date instead, end it the day before the succes
 - `CongressionalSessionService` sets `congress`, `startDate` and `endDate` when it creates a
   session, from `record.congress` and the session year.
 - The census rule lives in one function in `lib/services/census.ts`, which the session service calls
-  on creation: sessions from 2013 through 2022 use the 2010 census; 2023 onward use 2020. Earlier
-  sessions get no census, and the vote page already says so.
+  on creation: the latest census year strictly before the session year (2011–2020 use 2010; 2021
+  onward use 2020). Earlier sessions get no census, and the vote page already says so.
 - A one-off script, `scripts/backfill-sessions.ts`, fills these fields on existing sessions. It
   replaces the hard-coded links in `scripts/populate-census-data.ts`.
 
@@ -499,7 +500,9 @@ live on the developer's machine in `../congress/data`. So production data is bui
 uploaded:
 
 1. Copy the production database from the Fly volume, and keep that copy as the backup.
-2. Against the copy, run the migrations, `import-terms`, `import-votes` and the session backfill.
+2. Against the copy, run the migrations, `scripts/delete-house-votes.ts` (House votes imported
+   before the importer became Senate-only have no terms), `import-terms`, `import-votes` and the
+   session backfill.
 3. Merge the Phase 1a PR, which deploys the code. In the same window, replace `/data/data.db` on
    the volume with the built copy and restart. The vote page reads terms with no fallback, so
    party and state are missing between deploy and upload; keep that window short.
