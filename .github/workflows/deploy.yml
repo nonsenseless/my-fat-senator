@@ -122,11 +122,14 @@ jobs:
       - name: 🛠 Setup Database
         run: npm run setup --workspace=@my-fat-senator/my-fat-senator
 
+      - name: 🌱 Seed e2e fixtures
+        run: npm run seed:e2e --workspace=@my-fat-senator/my-fat-senator
+
       - name: ⚙️ Build
         run: npm run build --ws
 
       - name: 🌳 Cypress run
-        uses: cypress-io/github-action@v6
+        uses: cypress-io/github-action@v7
         with:
           start: npm run start:mocks --workspace=@my-fat-senator/my-fat-senator
           wait-on: http://localhost:8811
