@@ -11,5 +11,8 @@ export default defineConfig({
     globals: true,
     environment: "happy-dom",
     setupFiles: ["./test/setup-test-env.ts"],
+    // lib has no test runner of its own; its tests run here.
+    include: ["**/*.test.{ts,tsx}", "../../lib/**/*.test.ts"],
+    exclude: ["**/node_modules/**", "**/build/**", "cypress/**"],
   },
 });

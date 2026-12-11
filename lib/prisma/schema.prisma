@@ -25,6 +25,8 @@ model Vote {
   sourceUrl    String
   congressional_updated_at  DateTime // Maps to updated_at
   congressional_vote_id       String @unique
+  /// When the vote was taken, from the vote file's `date`. Nullable until Phase 1b backfills it.
+  votedAt       DateTime?
 
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -81,6 +83,7 @@ model Chamber {
   reviewed     Boolean @default(false)
 
   votes         Vote[]
+  terms         Term[]
 }
 
 model CongressionalSession {
@@ -88,6 +91,11 @@ model CongressionalSession {
   name          String
   slug          String @unique
   reviewed     Boolean @default(false)
+  /// Congress number, e.g. 118. A row is one calendar-year session; `name` is the year.
+  /// The three fields below are nullable until Phase 1b backfills them.
+  congress      Int?
+  startDate     DateTime?
+  endDate       DateTime?
   censusId    Int?
   census      Census? @relation(fields: [censusId], references: [id])
 
@@ -123,6 +131,7 @@ model Legislator {
 
   ballots     Ballot[]
   depiction   LegislatorDepiction?
+  terms       Term[]
 }
 
 model RequiresType {
@@ -150,6 +159,7 @@ model Party {
   reviewed      Boolean @default(false)
 
   legislators   Legislator[]
+  terms         Term[]
 }
 
 model State {
@@ -160,6 +170,8 @@ model State {
 
   censuses  StateCensus[]
   legislators   Legislator[]
+  senateSeats   SenateSeat[]
+  terms         Term[]
 }
 
 model VoteType {
@@ -194,6 +206,43 @@ model StateCensus {
 
   @@unique([censusId, stateId])
   @@index([stateId])
+}
+
+/// One of a state's two Senate seats, identified by its election class.
+model SenateSeat {
+  id        Int @id @default(autoincrement())
+  state     State @relation(fields: [stateId], references: [id])
+  stateId   Int
+  /// 1, 2 or 3.
+  class     Int
+
+  terms     Term[]
+
+  @@unique([stateId, class])
+}
+
+/// A stretch of service under one party. A term with a mid-term party switch
+/// becomes one row per party. Both dates are inclusive calendar days.
+model Term {
+  id            Int @id @default(autoincrement())
+  legislator    Legislator @relation(fields: [legislatorId], references: [id])
+  legislatorId  Int
+  chamber       Chamber @relation(fields: [chamberId], references: [id])
+  chamberId     Int
+  state         State @relation(fields: [stateId], references: [id])
+  stateId       Int
+  party         Party @relation(fields: [partyId], references: [id])
+  partyId       Int
+  /// Null for House terms, which have no seat model yet.
+  senateSeat    SenateSeat? @relation(fields: [senateSeatId], references: [id])
+  senateSeatId  Int?
+  startDate     DateTime
+  endDate       DateTime
+
+  @@unique([legislatorId, chamberId, startDate])
+  @@index([senateSeatId, startDate, endDate])
+  @@index([stateId])
+  @@index([partyId])
 }
 
 // Imported data

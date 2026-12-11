@@ -16,10 +16,14 @@ export class PartyService {
 					update: {},
 					create: { name, slug },
 				}),
+			{ ofRow: (party) => party.slug, ofValue: (letter) => letter.trim().toUpperCase() },
 		);
 	}
 
 	preload = () => this.lookup.preload();
 
-	getOrCreateParty = (record: IBallot) => this.lookup.getOrCreate(record.party);
+	getOrCreateParty = (record: IBallot) => this.getOrCreateBySlug(record.party);
+
+	/** Finds a party by its stored letters ("R", "D", "I"), creating it if absent. */
+	getOrCreateBySlug = (slug: string) => this.lookup.getOrCreate(slug);
 }

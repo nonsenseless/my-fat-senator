@@ -1,9 +1,10 @@
 // One-off data-population script (moved out of lib/prisma/archive, where it was
 // masquerading as a migration). The Census/StateCensus *tables* are created by
 // migration 20250706111458_add_population_data; this script backfills the 2010
-// and 2020 populations and links the 2012/2024 congressional sessions to their
-// census. Run manually with ts-node against a DB that already has the states
-// and congressional sessions seeded.
+// and 2020 populations. Sessions link to their census by rule
+// (lib/services/census.ts): new sessions on creation, existing ones through
+// scripts/backfill-sessions.ts. Run manually with ts-node against a DB that
+// already has the states seeded.
 import { PrismaClient } from '@prisma/client'
 
 const prisma = new PrismaClient()
@@ -275,23 +276,6 @@ async function main() {
 				}
 			}
 		})
-
-    await tx.congressionalSession.update({
-      where: {
-        slug: "2012"
-      },
-      data: {
-        censusId: censuses.find(c => c.year === 2010)?.id,
-      },
-    })
-    await tx.congressionalSession.update({
-      where: {
-        slug: "2024"
-      },
-      data: {
-        censusId: censuses.find(c => c.year === 2020)?.id,
-      },
-    })
 
     for (const data of censusData) {
       const state = await tx.state.findFirst({
