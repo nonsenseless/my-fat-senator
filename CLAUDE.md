@@ -52,6 +52,8 @@ npm run format
 npm run typecheck
 ```
 
+Cypress needs votes to list, filter and open, and a new worktree's database has none. Run `npm install` and `npm run build` at the root. Then, from `packages/my-fat-senator`, run `npm run setup`, then `npm run seed:e2e`, then `npm run test:e2e:run`. Seed before the server starts, because the votes list caches its filter options on first load. Never seed a database that holds imported votes: it adds fake ones.
+
 ## Tech Stack
 
 - **Framework**: Remix 2 (React 18)
