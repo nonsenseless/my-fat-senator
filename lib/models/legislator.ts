@@ -20,6 +20,14 @@ export class LegislatorService {
 		return this.database.legislator.findMany(getArgs);
 	}
 
+	public async findUnique(getArgs: Prisma.LegislatorFindUniqueArgs) {
+		return this.database.legislator.findUnique(getArgs);
+	}
+
+	public async create(createArgs: Prisma.LegislatorCreateArgs) {
+		return this.database.legislator.create(createArgs);
+	}
+
 	// So technically we're wrapping calls but we still leak out the prisma signature.
 	// I guess at least it's a chokepoint?
 	public async update(updateArgs: Prisma.LegislatorUpdateArgs) {
